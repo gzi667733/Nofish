@@ -1,5 +1,47 @@
 use super::*;
 impl IconBand {
+    // 分层窗口中透明度为零的像素会把鼠标交给下层窗口。只补图标行内的空像素，
+    // 图标之间、镂空处和分隔线附近都持续收到移动消息，不改变原有的点击分区。
+    fn keep_pointer(row: &mut [u8], left: usize, right: usize) {
+        if left >= right {
+            return;
+        }
+        for alpha in row[4 * left..4 * right].iter_mut().skip(3).step_by(4) {
+            *alpha = (*alpha).max(1);
+        }
+    }
+
+    // 只覆盖图标实际上抬或下移到的范围，其余预留空间继续允许鼠标穿透。
+    fn pad_hits(&self, bits: &mut [u8], stride: usize, scale: f64) {
+        let height = (self.base.len() / (self.width as usize * 4)) as i32;
+        let total = (bits.len() / stride) as i32;
+        for slot in &self.slots {
+            if slot.zoom <= 1. {
+                continue;
+            }
+            let cy = slot.b.y as f64 + slot.b.h as f64 / 2. + slot.dy;
+            let radius = slot.radius();
+            let (start, end) = if self.top > 0 {
+                (
+                    (self.top + ((cy - radius) * scale).floor() as i32).max(0),
+                    self.top,
+                )
+            } else {
+                (height, (((cy + radius) * scale).ceil() as i32).min(total))
+            };
+            if start >= end {
+                continue;
+            }
+            let center = slot.centre() + slot.dx;
+            let left = (((center - radius) * scale).floor() as i32).clamp(0, self.width) as usize;
+            let right = (((center + radius) * scale).ceil() as i32).clamp(0, self.width) as usize;
+            for y in start..end {
+                let offset = y as usize * stride;
+                Self::keep_pointer(&mut bits[offset..offset + stride], left, right);
+            }
+        }
+    }
+
     // Keep hairlines between the moving edges and fade them when the gap closes.
     fn separators(&self, cells: &[Cell], pixels: &mut [u8], stride: usize, scale: f64) {
         for (i, (s, c)) in self.slots.iter().zip(cells).enumerate() {
@@ -133,6 +175,12 @@ impl Frame {
                 base.extend_from_slice(&pixels[..row]);
             }
         }
+        // 静止部分只在布局发生变化时生成一次，保留左右留白和状态区域原有行为。
+        let left = self.cells[0].area.x.clamp(0, width) as usize;
+        let right = (end.x + end.w).clamp(0, width) as usize;
+        for line in base.chunks_exact_mut(row) {
+            IconBand::keep_pointer(line, left, right);
+        }
         self.surface = expanded;
         self.h += extra;
         self.dirty = Some(RECT {
@@ -193,6 +241,7 @@ impl Frame {
                         line[..row].fill(0);
                     }
                 }
+                band.pad_hits(bits, stride, self.scale as f64);
                 band.separators(&self.cells, bits, stride, self.scale as f64);
                 let region = r(0, -band.top, self.w, self.h);
                 for (s, c) in band.slots.iter().zip(&self.cells) {

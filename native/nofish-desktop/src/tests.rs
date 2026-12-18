@@ -318,6 +318,134 @@ fn new_window_limits_follow_both_surfaces_and_dpi() {
 }
 
 #[test]
+fn console_hover_stays_connected_over_transparent_icons_and_gaps() {
+    let f = Fixture::new("console-hit-band");
+    let _graphics = UiRuntime::start().unwrap();
+    for scale in [1., 1.5, 2.] {
+        for placement in ["BottomCenter", "TopCenter", "Taskbar"] {
+            let mut d = Desk::new(f.load(), true);
+            d.work = r(0, 0, 2560, 1600);
+            d.scale = scale;
+            running::demo(&mut d);
+            if placement != "Taskbar" {
+                d.console.taskbar = false;
+                d.console.strip = None;
+            }
+            d.data.settings["dock"]["placement"] = placement.into();
+            d.data.settings["dock"]["offsetY"] = 0.into();
+            d.data.settings["appearance"] =
+                json!({"dockGlassMaterial":"PlainGlass","dockGlassTransparency":1.0});
+            // 只在内存中绘制，测试窗口不参与桌面交互。
+            d.console.hidden = true;
+            let mut frame = d.build_frame(true).unwrap();
+            frame.paint(&mut d, 0., true);
+            let idle = frame.snapshot_pixels();
+            let width = d.bar.w as usize;
+            let height = idle.len() / 4 / width;
+            let extra = height - d.bar.h as usize;
+            let top = if placement == "TopCenter" { 0 } else { extra };
+            let slots = d
+                .bar_hits
+                .iter()
+                .take_while(|(_, a)| motion::magnifiable(*a))
+                .collect::<Vec<_>>();
+            let first = slots[0].0;
+            let last = slots.last().unwrap().0;
+            let px = |n: i32| (n as f64 * scale).round() as usize;
+            let start = px(first.x);
+            let end = px(last.x + last.w);
+            let alpha = |bits: &[u8], x: usize, y: usize| bits[(y * width + x) * 4 + 3];
+            let mid = top + d.bar.h as usize / 2;
+            let extra_y = if top == 0 { d.bar.h as usize } else { top - 1 };
+            assert!(extra > 0);
+            for x in start..end {
+                assert_ne!(alpha(&idle, x, mid), 0, "{placement} {scale} x={x}");
+                assert_eq!(alpha(&idle, x, extra_y), 0);
+            }
+            assert_eq!(alpha(&idle, 0, mid), 0);
+            let (slot, act) = *slots[1];
+            let x = slot.x as f64 + slot.w as f64 / 2.;
+            d.hover(true, act, x);
+            d.frame(0.5);
+            frame.paint(&mut d, 0., true);
+            let up = frame.snapshot_pixels();
+            let center = (x * scale) as usize;
+            for p in center - 4..center + 4 {
+                assert_ne!(
+                    alpha(&up, p, extra_y),
+                    0,
+                    "{placement} {scale} raised x={p}"
+                );
+            }
+            assert_eq!(alpha(&up, width - 1, extra_y), 0);
+            d.hover(true, Blank, -1.);
+            d.frame(0.5);
+            frame.paint(&mut d, 0., true);
+            assert!(idle == frame.snapshot_pixels());
+        }
+    }
+}
+
+#[test]
+fn console_sweep_crosses_separators_without_restarting_zoom() {
+    let f = Fixture::new("console-sweep");
+    let _graphics = UiRuntime::start().unwrap();
+    let mut baseline = Vec::new();
+    for material in ["PlainGlass", "FrostedGlass", "AndroidLiquidGlass"] {
+        let mut d = Desk::new(f.load(), true);
+        d.scale = 1.5;
+        d.work = r(0, 0, 2560, 1600);
+        running::demo(&mut d);
+        d.console.hidden = true;
+        d.data.settings["appearance"] = json!({
+            "dockGlassMaterial": material,
+            "dockGlassTransparency": if material == "PlainGlass" {1.0} else {0.3}
+        });
+        let mut frame = d.build_frame(true).unwrap();
+        frame.paint(&mut d, 0., true);
+        let slots: Vec<_> = d
+            .bar_hits
+            .iter()
+            .copied()
+            .take_while(|(_, a)| motion::magnifiable(*a))
+            .collect();
+        let start = slots.first().unwrap().0.x;
+        let last = slots.last().unwrap().0;
+        let width = d.bar.w as usize;
+        let y = frame.snapshot_pixels().len() / (width * 4) - d.bar.h as usize / 2;
+        let mut trace = Vec::new();
+        for x in (start + 1..last.x + last.w).step_by(3) {
+            let px = (x as f64 * d.bar_scale).round() as usize;
+            let pixels = frame.snapshot_pixels();
+            assert!(pixels[(y * width + px) * 4 + 3] > 0, "{material} x={x}");
+            let action = slots
+                .iter()
+                .find(|(b, _)| x >= b.x && x < b.x + b.w)
+                .map_or(Blank, |&(_, a)| a);
+            d.hover(true, action, x as f64);
+            d.frame(1. / 120.);
+            frame.paint(&mut d, 1. / 120., false);
+            trace.push(d.motion.scale(3));
+        }
+        // 在应用分隔线后的首个运行图标上，单向横扫应当只有一个峰值。
+        let peak = trace
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap()
+            .0;
+        assert!(trace[peak] > 1.4);
+        assert!(trace[..=peak].windows(2).all(|v| v[0] <= v[1]));
+        assert!(trace[peak..].windows(2).all(|v| v[0] >= v[1]));
+        if baseline.is_empty() {
+            baseline = trace;
+        } else {
+            assert_eq!(trace, baseline);
+        }
+    }
+}
+
+#[test]
 fn menu_dismissal_clears_zoom_without_another_mouse_move() {
     let f = Fixture::new("dismiss-hover");
     let mut d = Desk::new(f.load(), true);

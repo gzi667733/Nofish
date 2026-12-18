@@ -1,6 +1,37 @@
 //! Console 图标的两条独立时间线。悬停控制放大程度，按压控制相对收缩和回弹。
 
-const FOCUS_SECONDS: f32 = 0.300;
+// 临界阻尼跟随悬停目标。约 50 毫秒到达目标距离的六成，移动时保留当前速度。
+const RESPONSE: f64 = 42.0;
+
+#[derive(Clone, Copy, Default)]
+struct Focus {
+    value: f64,
+    velocity: f64,
+}
+
+impl Focus {
+    fn follow(&mut self, target: f64, dt: f64) -> bool {
+        let offset = self.value - target;
+        if offset == 0. && self.velocity == 0. {
+            return false;
+        }
+        if dt <= 0. {
+            return true;
+        }
+        // 用解析解按实际间隔推进，目标改变时不重新开始计时，也不引入弹跳。
+        let decay = (-RESPONSE * dt).exp();
+        let step = (self.velocity + RESPONSE * offset) * dt;
+        self.value = target + (offset + step) * decay;
+        self.velocity = (self.velocity - RESPONSE * step) * decay;
+        if (self.value - target).abs() < 0.0001 && self.velocity.abs() < 0.004 {
+            self.value = target;
+            self.velocity = 0.;
+            return false;
+        }
+        true
+    }
+}
+
 const PUSH_SECONDS: f32 = 0.128;
 const SETTLE_SECONDS: f32 = 0.096;
 
@@ -41,19 +72,14 @@ impl Track {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct IconMotion {
-    focus: Track,
+    focus: Focus,
     push: Track,
 }
 
 impl IconMotion {
     pub(super) fn advance(&mut self, focus: f64, down: bool, dt: f64) -> bool {
+        let tracking = self.focus.follow(focus, dt);
         let dt = dt as f32;
-        let tracking = self.focus.sample(focus as f32, dt, FOCUS_SECONDS, |time| {
-            // 用有理曲线快速跟随指针，末段平滑收尾，到时停止绘制。
-            let t = time / FOCUS_SECONDS;
-            let rest = 1. - t;
-            1. - rest * rest * rest / ((1. + t) * (1. + 2. * t))
-        });
         let pressing = self.push.sample(
             if down { 1. } else { 0. },
             dt,
@@ -72,7 +98,7 @@ impl IconMotion {
     }
 
     pub(super) fn scale(&self) -> f32 {
-        let zoom = 1. + 0.58 * f64::from(self.focus.value);
+        let zoom = 1. + 0.58 * self.focus.value;
         (zoom * (1. - 0.06 * f64::from(self.push.value))) as f32
     }
 
@@ -125,6 +151,41 @@ mod tests {
             for (a, b) in samples[0].iter().zip(other) {
                 assert!((a - b).abs() < 0.00001);
             }
+        }
+    }
+
+    #[test]
+    fn moving_target_preserves_velocity_without_bouncing() {
+        let mut focus = Focus::default();
+        focus.follow(1., 0.035);
+        let velocity = focus.velocity;
+        assert!(velocity > 0.);
+        let target = focus.value;
+        focus.follow(target, 0.);
+        assert_eq!(focus.velocity, velocity);
+        focus.follow(target, 0.001);
+        assert!(focus.velocity > 0.9 * velocity);
+        for hz in [60, 120, 144, 240] {
+            let mut icon = IconMotion::default();
+            let mut previous = 1.;
+            let mut falling = false;
+            for frame in 0..=hz {
+                let t = frame as f64 / hz as f64;
+                let target = 0.5 - 0.5 * (t * std::f64::consts::TAU).cos();
+                icon.advance(target, false, 1. / hz as f64);
+                let zoom = icon.scale();
+                assert!((1.0..=1.58).contains(&zoom));
+                if zoom < previous {
+                    falling = true;
+                }
+                if falling {
+                    assert!(zoom <= previous);
+                }
+                previous = zoom;
+            }
+            assert!(falling);
+            assert!(!icon.advance(0., false, 0.5));
+            assert_eq!(icon.scale(), 1.);
         }
     }
 

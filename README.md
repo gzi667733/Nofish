@@ -1,8 +1,8 @@
 ![Nofish，给打工人和开发者的简洁桌面。顶部是灵动岛，底部是 Console。](docs/screenshots/desktop.png)
 
 <p align="center">
-  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.1/Nofish.exe">下载 Nofish 0.2.1 · Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.1">发布说明与校验值</a>
+  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.2/Nofish.exe">下载 Nofish 0.2.2 · Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.2">发布说明与校验值</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">更新日志</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.txt">隐私说明</a>
   &nbsp; · &nbsp; <a href="LICENSE">使用许可</a>
@@ -126,10 +126,10 @@ Nofish 是用 Rust 写的 Windows 桌面工具。写代码、查文件、回消�
 
 从旧版升级时，先退出 Nofish，再用对应版本的 `Nofish.exe` 替换旧程序。保留原数据目录即可沿用设置。也可以用 `--data` 指定目录。配置损坏时程序会尝试读取恢复副本。
 
-## 0.2.1 更新重点
+## 0.2.2 更新重点
 
-- **双微信登录**　两个微信都收进托盘后，可以从「后台应用」分别打开。点击灵动岛通知时，Nofish 会尝试唤醒收到消息的账号，两个账号的未读提醒分开处理。
-- **窗口动画**　优化从 Console 和左侧卡片收起、还原窗口的效果，减少闪白、重影和 Edge 等应用的重复缩放。
+- **全透明 Console**　鼠标划过图标之间的空隙、分隔线和图标内部的透明区域时，放大效果不再反复中断。
+- **悬停动画**　优化三种材质下的图标跟随效果，快速移动和反向滑动时更顺滑。原有放大倍数和按压反馈保持不变。
 
 [完整更新日志](CONTRIBUTING.md)
 

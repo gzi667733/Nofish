@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "nofish-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "nofish-runtime",
@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "nofish-runtime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "windows-sys",
 ]
