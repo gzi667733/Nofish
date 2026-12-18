@@ -642,8 +642,7 @@ impl Desk {
             4 => ui.status(),
             ABOUT if self.options.privacy => return ui.privacy(),
             ABOUT => return ui.about(),
-            #[cfg(nofish_local_page)]
-            LOCAL_PAGE => return canvas::local_page::draw(ui.c, LOW),
+            SPONSOR => return canvas::sponsor::draw(ui.c, LOW),
             _ => unreachable!(),
         }
         c.label(

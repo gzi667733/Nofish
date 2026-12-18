@@ -4,8 +4,7 @@ use serde_json::{Value, json};
 
 pub const SIZE: (i32, i32) = (972, 676);
 pub const ABOUT: usize = 6;
-#[cfg(nofish_local_page)]
-pub const LOCAL_PAGE: usize = ABOUT + 1;
+pub const SPONSOR: usize = ABOUT + 1;
 pub const TABS: &[(&str, char)] = &[
     ("外观", '\u{e790}'),
     ("Console", '\u{e7f4}'),
@@ -14,8 +13,7 @@ pub const TABS: &[(&str, char)] = &[
     ("信息栏", '\u{e9d9}'),
     ("灵动岛", '\0'),
     ("关于", '\u{e946}'),
-    #[cfg(nofish_local_page)]
-    canvas::local_page::TAB,
+    canvas::sponsor::TAB,
 ];
 const ACCENT: u32 = 0xff77b8ff;
 const LOW: u32 = 0xffa6a6ad;

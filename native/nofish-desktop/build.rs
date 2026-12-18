@@ -1,17 +1,5 @@
 // Keep OPPO Sans unmodified, with its original license, beside the executable.
 fn main() {
-    // 仅在本机构建显式提供源文件时加入额外设置页，普通构建无需该文件。
-    println!("cargo:rustc-check-cfg=cfg(nofish_local_page)");
-    println!("cargo:rerun-if-env-changed=NOFISH_LOCAL_PAGE");
-    if let Some(source) = std::env::var_os("NOFISH_LOCAL_PAGE") {
-        let source = std::path::Path::new(&source);
-        assert!(
-            source.is_absolute() && source.is_file(),
-            "本机附加页面文件不存在"
-        );
-        println!("cargo:rerun-if-changed={}", source.display());
-        println!("cargo:rustc-cfg=nofish_local_page");
-    }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     embed_resources(&out);
     let profile = out

@@ -666,10 +666,9 @@ fn native_drop_hits_and_clear() {
             click(&mut d, Pref(Tab(settings::ABOUT)));
             click(&mut d, Pref(Privacy));
             assert!(d.options.privacy);
-            #[cfg(nofish_local_page)]
             {
-                click(&mut d, Pref(Tab(settings::LOCAL_PAGE)));
-                assert_eq!(d.options.tab, settings::LOCAL_PAGE);
+                click(&mut d, Pref(Tab(settings::SPONSOR)));
+                assert_eq!(d.options.tab, settings::SPONSOR);
                 assert!(!d.options.privacy);
                 assert!(
                     d.hits.iter().all(|(_, action)| matches!(

@@ -17,11 +17,8 @@ type Picture = Rc<Sprite>;
 mod animation;
 mod glass;
 mod images;
-#[cfg(nofish_local_page)]
-pub(crate) mod local_page {
-    include!(env!("NOFISH_LOCAL_PAGE"));
-}
 mod menu;
+pub(crate) mod sponsor;
 pub(crate) use menu::{game_menu, menu};
 mod paint;
 mod present;
