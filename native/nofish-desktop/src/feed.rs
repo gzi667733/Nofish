@@ -22,6 +22,7 @@ pub struct Card {
     pub stopped: bool,
     pub project: String,
     pub wechat: bool,
+    pub source: Option<wechat::Source>,
     pub when: u64,
 }
 impl Card {
@@ -391,8 +392,8 @@ pub struct Feed {
     pub pending: Option<Card>,
     pub listening: bool,
     loaded: bool,
-    last_flash: Option<Instant>,
-    previews: wechat::Reader,
+    previews: HashMap<wechat::Source, wechat::Reader>,
+    pub(super) opening: Vec<JoinHandle<Option<Card>>>,
 }
 impl Feed {
     pub fn has_unread(&self) -> bool {
@@ -499,10 +500,26 @@ impl Feed {
         self.last_scan = None;
     }
     pub fn sync_wechat(&mut self) -> bool {
-        self.previews.sync(&mut self.unread)
+        let mut changed = false;
+        for reader in self.previews.values_mut() {
+            changed |= reader.sync(&mut self.unread);
+        }
+        changed
     }
     pub fn poll(&mut self) -> bool {
-        self.previews.poll(&mut self.unread) | self.sync_wechat() | self.poll_sessions()
+        let mut changed = false;
+        for reader in self.previews.values_mut() {
+            changed |= reader.poll(&mut self.unread);
+        }
+        for index in (0..self.opening.len()).rev() {
+            if self.opening[index].is_finished()
+                && let Ok(Some(card)) = self.opening.swap_remove(index).join()
+            {
+                self.dismiss(|other| *other == card);
+                changed = true;
+            }
+        }
+        changed | self.sync_wechat() | self.poll_sessions()
     }
     fn poll_sessions(&mut self) -> bool {
         if !self.job.as_ref().is_some_and(|j| j.is_finished()) {
@@ -585,26 +602,27 @@ impl Feed {
         true
     }
     pub fn clear_previews(&mut self) {
-        self.previews = wechat::Reader::default();
-        self.last_flash = None;
+        self.previews.clear();
+        self.opening.clear();
     }
     pub fn wechat(&mut self, hwnd: HWND) -> bool {
-        if hwnd.is_null()
-            || self
-                .last_flash
-                .is_some_and(|t| t.elapsed().as_millis() < 900)
-        {
+        let Some(source) = wechat::Source::from_flash(hwnd) else {
+            return false;
+        };
+        self.previews
+            .retain(|key, _| unsafe { IsWindow(key.hwnd as HWND) != 0 });
+        let reader = self
+            .previews
+            .entry(source)
+            .or_insert_with(|| wechat::Reader::for_source(source));
+        if !reader.accept_flash(Instant::now()) {
             return false;
         }
         unsafe {
-            if !NotificationApp::WeChat.owns(hwnd) {
-                return false;
-            }
             let when = now();
-            self.previews.request(hwnd, when);
-            // Shell flashes without a session ID all describe the same
-            // app-level notification, even across other app notifications.
-            self.unread.retain(|c| !c.wechat || !c.id.is_empty());
+            reader.request(source.hwnd as HWND, when);
+            self.unread
+                .retain(|c| !c.wechat || c.source != Some(source) || !c.id.is_empty());
             let mut buf = [0u16; 180];
             let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), 180);
             let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
@@ -613,11 +631,11 @@ impl Feed {
             } else {
                 compact(&title, 160)
             };
-            self.last_flash = Some(Instant::now());
             self.unread.insert(
                 0,
                 Card {
                     wechat: true,
+                    source: Some(source),
                     title: "微信".into(),
                     body,
                     when,
@@ -632,6 +650,31 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_successful_activation_removes_the_selected_accounts_card() {
+        let mut f = Feed::default();
+        let mut a = Card {
+            wechat: true,
+            id: "session_item_same".into(),
+            source: Some(wechat::Source { pid: 10, hwnd: 1 }),
+            ..Default::default()
+        };
+        let first = a.clone();
+        a.source = Some(wechat::Source { pid: 20, hwnd: 2 });
+        f.unread = vec![first.clone(), a.clone()];
+        for result in [None, Some(first)] {
+            let success = result.is_some();
+            let job = std::thread::spawn(move || result);
+            while !job.is_finished() {
+                std::thread::yield_now();
+            }
+            f.opening.push(job);
+            assert_eq!(f.poll(), success);
+            assert_eq!(f.unread.len(), if success { 1 } else { 2 });
+        }
+        assert_eq!(f.unread, [a]);
+    }
+
     #[test]
     fn notifications_show_text_without_markdown() {
         let body = "## 更新\n\n- 间距增加 **14 px**，保留 [设置](https://example.org)。\n- `Nofish.exe` 和 *图标*";

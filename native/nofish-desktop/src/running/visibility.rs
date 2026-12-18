@@ -99,9 +99,12 @@ pub(crate) fn restore_hidden(h: HWND, pid: u32) {
         // 微信自绘窗口需由客户端同步内部状态，沿用已有唤醒入口，不启动新进程。
         if wechat::chat_window(h) {
             diagnostics::switches::mark(h, "wechat-wake");
+            let handle = h as usize;
             let _ = std::thread::Builder::new()
                 .name("wechat-restore".into())
-                .spawn(|| wechat::open_existing("", ""));
+                .spawn(move || {
+                    wechat::open_existing(Some(wechat::Source { pid, hwnd: handle }), "", "")
+                });
             return;
         }
         diagnostics::switches::mark(h, "recover");

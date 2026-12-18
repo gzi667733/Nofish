@@ -357,10 +357,7 @@ pub(super) fn chat_window(hwnd: HWND) -> bool {
         }
         let mut title = [0u16; 64];
         let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-        if n <= 0
-            || !NotificationApp::WeChat
-                .matches_entry(&String::from_utf16_lossy(&title[..n as usize]))
-        {
+        if n <= 0 || !system::wechat_tray_name(&String::from_utf16_lossy(&title[..n as usize])) {
             return false;
         }
         let mut class = [0u16; 96];
@@ -420,11 +417,162 @@ fn wake_action(visible: bool, minimized: bool, enabled: bool, tray: bool) -> Wak
     }
 }
 
-fn chat_tray_button(initial: HWND) -> Option<system::TrayButton> {
+// 只在内存中保存来源。通知卡片、预览队列和已读判断共用这个身份。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) struct Source {
+    pub(super) pid: u32,
+    pub(super) hwnd: usize,
+}
+
+fn unique<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.next().is_none().then_some(first)
+}
+
+fn main_windows() -> Vec<Source> {
+    unsafe extern "system" fn collect(h: HWND, param: LPARAM) -> i32 {
+        if chat_window(h) {
+            let mut pid = 0;
+            if GetWindowThreadProcessId(h, &mut pid) != 0 && pid != 0 {
+                (*(param as *mut Vec<Source>)).push(Source {
+                    pid,
+                    hwnd: h as usize,
+                });
+            }
+        }
+        1
+    }
+    let mut result = Vec::new();
+    unsafe {
+        EnumWindows(Some(collect), std::ptr::from_mut(&mut result) as LPARAM);
+    }
+    result
+}
+
+impl Source {
+    pub(super) fn from_flash(h: HWND) -> Option<Self> {
+        let mut pid = 0;
+        if h.is_null() || unsafe { GetWindowThreadProcessId(h, &mut pid) } == 0 || pid == 0 {
+            return None;
+        }
+        if chat_window(h) {
+            return Some(Self {
+                pid,
+                hwnd: h as usize,
+            });
+        }
+        // 微信有时从辅助窗口发送闪烁事件，只在同进程内查找主窗口。
+        if !NotificationApp::WeChat.owns(h) {
+            return None;
+        }
+        unique(main_windows().into_iter().filter(|w| w.pid == pid))
+    }
+    fn current(self) -> Option<HWND> {
+        let h = self.hwnd as HWND;
+        let mut pid = 0;
+        (unsafe { GetWindowThreadProcessId(h, &mut pid) } != 0 && pid == self.pid && chat_window(h))
+            .then_some(h)
+    }
+    fn resolve(self) -> Option<HWND> {
+        self.current().or_else(|| {
+            unique(main_windows().into_iter().filter(|w| w.pid == self.pid)).map(|w| w.hwnd as HWND)
+        })
+    }
+    fn single(self) -> bool {
+        let windows = main_windows();
+        windows.as_slice() == [self]
+    }
+}
+
+// 微信双开时，Windows 可能给其中一个图标分配 GUID，另一个才有窗口句柄。
+// 先确认有句柄的归属；只有余下恰好一个微信和一个 GUID 时才能唯一对应。
+fn instance_icon(
+    pid: u32,
+    ids: &[tray_source::Id],
+    windows: &[Source],
+    owner: impl Fn(tray_source::Id) -> Option<u32>,
+) -> Option<tray_source::Id> {
+    use tray_source::Id;
+    if windows.iter().filter(|w| w.pid == pid).count() != 1 {
+        return None;
+    }
+    let mut pending = windows
+        .iter()
+        .map(|w| w.pid)
+        .collect::<std::collections::HashSet<_>>();
+    let mut unassigned = None;
+    let mut complete = pending.len() == windows.len() && windows.len() == ids.len();
+    let mut matched = None;
+    for &id in ids {
+        match id {
+            Id::Window(..) => {
+                let Some(registered) = owner(id) else {
+                    complete = false;
+                    continue;
+                };
+                if !pending.remove(&registered) {
+                    complete = false;
+                }
+                if registered == pid && matched.replace(id).is_some() {
+                    return None;
+                }
+            }
+            Id::Guid(_) => {
+                if unassigned.replace(id).is_some() {
+                    complete = false;
+                }
+            }
+        }
+    }
+    matched.or_else(|| {
+        if complete && pending.len() == 1 && pending.contains(&pid) {
+            unassigned
+        } else {
+            None
+        }
+    })
+}
+
+fn registered_icon(pid: u32) -> Option<tray_source::Id> {
+    instance_icon(
+        pid,
+        &tray_source::wechat_ids(),
+        &main_windows(),
+        tray_source::Id::pid,
+    )
+}
+
+fn chat_tray_button(initial: HWND, source: Source) -> Option<system::TrayButton> {
     if main_chat(initial) {
         return None;
     }
-    let owner = unsafe { GetForegroundWindow() };
+    let ids = tray_source::wechat_ids();
+    let windows = main_windows();
+    // 灵动岛刚收回时前台窗口可能短暂为空，等窗口切换完成再向系统托盘请求定位。
+    let mut owner = unsafe { GetForegroundWindow() };
+    for _ in 0..6 {
+        if !owner.is_null() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+        owner = unsafe { GetForegroundWindow() };
+    }
+    if ids.len() > 1
+        || windows.as_slice() != [source]
+        || ids
+            .first()
+            .and_then(|id| id.pid())
+            .is_some_and(|pid| pid != source.pid)
+    {
+        // 已最小化但仍可见的微信可直接给来源窗口发送还原命令，避免碰到另一个账号。
+        if unsafe { IsWindowVisible(initial) != 0 && IsIconic(initial) != 0 } {
+            return None;
+        }
+        let id = instance_icon(source.pid, &ids, &windows, tray_source::Id::pid)?;
+        let button = tray_recovery::wechat_button(owner, id, || false)?;
+        // 查找期间可能发生账号退出、重开或托盘重排，发送点击前再核验一次。
+        return (registered_icon(source.pid) == Some(id) && id.live()).then_some(button);
+    }
     let mut buttons = system::tray_buttons().unwrap_or_default();
     if !initial.is_null()
         && unsafe { IsWindowVisible(initial) == 0 }
@@ -454,15 +602,14 @@ fn chat_tray_button(initial: HWND) -> Option<system::TrayButton> {
 
 // 微信使用自绘窗口。让客户端完成还原，避免在最小化动画中强切焦点，
 // 或把已关闭到托盘的窗口仅从系统层面强制显示出来。
-fn restore_chat(button: Option<system::TrayButton>) -> Option<HWND> {
-    let app = NotificationApp::WeChat;
+fn restore_chat(source: Source, button: Option<system::TrayButton>) -> Option<HWND> {
     unsafe {
         // 托盘查询期间窗口可能已经被用户还原或由客户端重建，操作前重新确认。
-        let hwnd = app.window();
+        let hwnd = source.resolve()?;
         let action = wake_action(
             IsWindowVisible(hwnd) != 0,
             IsIconic(hwnd) != 0,
-            hwnd.is_null() || IsWindowEnabled(hwnd) != 0,
+            IsWindowEnabled(hwnd) != 0,
             button.is_some(),
         );
         #[cfg(test)]
@@ -481,9 +628,13 @@ fn restore_chat(button: Option<system::TrayButton>) -> Option<HWND> {
         let mut current = hwnd;
         while Instant::now() < until {
             if current.is_null() || IsWindow(current) == 0 {
-                current = app.window();
+                current = source.resolve()?;
             }
             if main_chat(current) && IsWindowEnabled(current) != 0 {
+                let mut pid = 0;
+                if GetWindowThreadProcessId(current, &mut pid) == 0 || pid != source.pid {
+                    return None;
+                }
                 if GetForegroundWindow() != current {
                     SetForegroundWindow(current);
                 }
@@ -495,7 +646,7 @@ fn restore_chat(button: Option<system::TrayButton>) -> Option<HWND> {
     None
 }
 
-pub(super) fn open_existing(key: &str, contact: &str) -> bool {
+pub(super) fn open_existing(source: Option<Source>, key: &str, contact: &str) -> bool {
     // 同一时间只发出一次唤醒请求，避免连续点击触发两次托盘切换。
     static WAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = WAKING.lock().unwrap_or_else(|e| e.into_inner());
@@ -503,8 +654,14 @@ pub(super) fn open_existing(key: &str, contact: &str) -> bool {
         return false;
     }
     let _apt = Apartment;
-    let button = chat_tray_button(NotificationApp::WeChat.window());
-    let Some(hwnd) = restore_chat(button) else {
+    let Some(source) = source.or_else(|| unique(main_windows().into_iter())) else {
+        return false;
+    };
+    let Some(initial) = source.resolve() else {
+        return false;
+    };
+    let button = chat_tray_button(initial, source);
+    let Some(hwnd) = restore_chat(source, button) else {
         return false;
     };
     if key.starts_with(PREFIX) {
@@ -579,7 +736,7 @@ fn wechat_background_notification() {
             IsWindowVisible(hwnd),
             IsIconic(hwnd)
         );
-        assert!(open_existing("", ""));
+        assert!(open_existing(None, "", ""));
         thread::sleep(Duration::from_millis(400));
         assert!(main_chat(hwnd) && IsWindowEnabled(hwnd) != 0);
         println!(
@@ -596,7 +753,10 @@ fn wechat_restore_without_tray() {
     unsafe {
         let hwnd = NotificationApp::WeChat.window();
         assert!(chat_window(hwnd) && IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) != 0);
-        assert_eq!(restore_chat(None), Some(hwnd));
+        assert_eq!(
+            restore_chat(Source::from_flash(hwnd).unwrap(), None),
+            Some(hwnd)
+        );
         thread::sleep(Duration::from_millis(400));
         assert!(main_chat(hwnd) && IsWindowEnabled(hwnd) != 0);
         println!("系统还原后原窗口处于前台={}", GetForegroundWindow() == hwnd);
@@ -605,6 +765,8 @@ fn wechat_restore_without_tray() {
 
 #[derive(Default)]
 pub struct Reader {
+    source: Option<Source>,
+    last_flash: Option<Instant>,
     job: Option<thread::JoinHandle<Vec<Row>>>,
     queued: Option<(usize, u64)>,
     prior: Vec<Row>,
@@ -613,6 +775,23 @@ pub struct Reader {
     last_check: Option<Instant>,
 }
 impl Reader {
+    pub(super) fn for_source(source: Source) -> Self {
+        Self {
+            source: Some(source),
+            ..Default::default()
+        }
+    }
+    pub(super) fn accept_flash(&mut self, now: Instant) -> bool {
+        if self
+            .last_flash
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(900))
+        {
+            return false;
+        }
+        self.last_flash = Some(now);
+        true
+    }
+
     fn acknowledge(
         &mut self,
         alerts: &mut Vec<feed::Card>,
@@ -620,7 +799,11 @@ impl Reader {
         read: &[feed::Card],
     ) -> bool {
         let before = alerts.len();
-        alerts.retain(|c| !c.wechat || (!(opened && c.id.is_empty()) && !read.contains(c)));
+        alerts.retain(|c| {
+            !c.wechat
+                || c.source != self.source
+                || (!(opened && c.id.is_empty()) && !read.contains(c))
+        });
         self.prior
             .retain(|row| !read.iter().any(|c| c.id == row.key));
         before != alerts.len()
@@ -634,11 +817,15 @@ impl Reader {
             let read = self.checking.take().unwrap().join().unwrap_or_default();
             changed = self.acknowledge(alerts, false, &read);
         }
-        if !alerts.iter().any(|c| c.wechat) {
+        if !alerts.iter().any(|c| c.wechat && c.source == self.source) {
             return changed;
         }
         let hwnd = unsafe { GetForegroundWindow() };
-        if !main_chat(hwnd) {
+        if !self
+            .source
+            .is_some_and(|source| source.hwnd == hwnd as usize && source.current() == Some(hwnd))
+            || unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 }
+        {
             return changed;
         }
         changed |= self.acknowledge(alerts, true, &[]);
@@ -646,10 +833,14 @@ impl Reader {
             && self
                 .last_check
                 .is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
-            && alerts.iter().any(|c| c.wechat)
+            && alerts.iter().any(|c| c.wechat && c.source == self.source)
         {
             let handle = hwnd as usize;
-            let cards: Vec<_> = alerts.iter().filter(|c| c.wechat).cloned().collect();
+            let cards: Vec<_> = alerts
+                .iter()
+                .filter(|c| c.wechat && c.source == self.source)
+                .cloned()
+                .collect();
             self.last_check = Some(Instant::now());
             self.checking = Some(thread::spawn(move || {
                 let labels = session_labels(handle as HWND);
@@ -669,14 +860,22 @@ impl Reader {
         }
         self.when = when;
         let handle = hwnd as usize;
+        let source = self.source;
         self.job = Some(thread::spawn(move || {
             thread::sleep(Duration::from_millis(350));
+            if source.and_then(Source::current) != Some(handle as HWND) {
+                return Vec::new();
+            }
             let mut rows = read(handle as HWND);
             if rows.is_empty() {
                 thread::sleep(Duration::from_millis(500));
+                if source.and_then(Source::current) != Some(handle as HWND) {
+                    return Vec::new();
+                }
                 rows = read(handle as HWND);
             }
-            if rows.is_empty() {
+            // 双开时系统通知不提供可靠的账号归属，不用它替换另一账号的消息。
+            if rows.is_empty() && source.is_some_and(Source::single) {
                 toast_rows(when).unwrap_or_default()
             } else {
                 rows
@@ -695,10 +894,9 @@ impl Reader {
         if rows.is_empty() {
             return false;
         }
-        let Some(i) = alerts
-            .iter()
-            .position(|c| c.wechat && c.id.is_empty() && c.when == delivered)
-        else {
+        let Some(i) = alerts.iter().position(|c| {
+            c.wechat && c.source == self.source && c.id.is_empty() && c.when == delivered
+        }) else {
             return false;
         };
         let changed: Vec<_> = rows
@@ -715,7 +913,10 @@ impl Reader {
         let when = alerts[i].when;
         // Only the newest unread preview for each WeChat conversation belongs here.
         let duplicates = |c: &feed::Card| {
-            c.wechat && !c.id.is_empty() && changed.iter().any(|row| row.key == c.id)
+            c.wechat
+                && c.source == self.source
+                && !c.id.is_empty()
+                && changed.iter().any(|row| row.key == c.id)
         };
         let before = alerts[..i].iter().filter(|c| duplicates(c)).count();
         alerts.retain(|c| !duplicates(c));
@@ -724,6 +925,7 @@ impl Reader {
             i..=i,
             changed.into_iter().map(|row| feed::Card {
                 wechat: true,
+                source: self.source,
                 id: row.key,
                 title: row.contact,
                 body: row.summary,
@@ -812,6 +1014,108 @@ mod tests {
         assert!(row("群组\n[1]\n[有人@我] 看一下\n10:55\n免打扰").is_some());
         assert_eq!(minute("3:45 PM"), Some(945));
     }
+    #[test]
+    fn duplicate_tray_names_match_account_even_after_reordering() {
+        use tray_source::Id;
+        let (a, b) = (Id::Window(100, 1), Id::Window(200, 1));
+        let owner = |id| match id {
+            Id::Window(h, _) => Some(h as u32),
+            _ => None,
+        };
+        let windows = [Source { pid: 100, hwnd: 1 }, Source { pid: 200, hwnd: 2 }];
+        let pick = |pid, ids: &[Id]| instance_icon(pid, ids, &windows, owner);
+        assert_eq!(pick(100, &[b, a]), Some(a));
+        assert_eq!(pick(200, &[b, a]), Some(b));
+        assert_eq!(pick(200, &[a]), None);
+        assert_eq!(pick(200, &[a, b, Id::Window(200, 2)]), None);
+        let guid = Id::Guid(1);
+        for icons in [[guid, a], [a, guid]] {
+            assert_eq!(pick(100, &icons), Some(a));
+            assert_eq!(pick(200, &icons), Some(guid));
+        }
+        assert_eq!(pick(200, &[guid, Id::Guid(2)]), None);
+        assert_eq!(pick(200, &[guid, Id::Window(999, 0)]), None);
+        assert_eq!(pick(200, &[guid]), None);
+        assert_eq!(pick(999, &[a, guid]), None);
+        assert_eq!(instance_icon(200, &[a, guid], &windows, |_| None), None);
+        assert_eq!(
+            instance_icon(200, &[a, guid], &[windows[1]; 2], owner),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "需要两个已登录微信，只验证从通知来源到真实按钮的映射，不唤醒"]
+    fn dual_notification_routes() {
+        unsafe {
+            let old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+            let _apt = Apartment;
+            let windows = main_windows();
+            assert_eq!(windows.len(), 2);
+            let mut resolved = std::collections::HashSet::new();
+            for source in windows {
+                let h = source.current().unwrap();
+                assert_eq!(Source::from_flash(h), Some(source));
+                let id = registered_icon(source.pid).expect("应能唯一定位图标");
+                assert!(resolved.insert(id));
+                let button = chat_tray_button(h, source);
+                println!(
+                    "pid={} visible={} minimized={} guid={} mapped={}",
+                    source.pid,
+                    IsWindowVisible(h),
+                    IsIconic(h),
+                    matches!(id, tray_source::Id::Guid(_)),
+                    button.is_some()
+                );
+                if IsWindowVisible(h) == 0 {
+                    assert!(button.is_some());
+                }
+            }
+            SetThreadDpiAwarenessContext(old);
+        }
+    }
+
+    #[test]
+    fn concurrent_wechat_accounts_keep_separate_previews_and_receipts() {
+        let now = Instant::now();
+        let sources = [Source { pid: 1, hwnd: 41 }, Source { pid: 2, hwnd: 42 }];
+        let mut readers = sources.map(Reader::for_source);
+        let mut alerts = sources
+            .map(|source| feed::Card {
+                source: Some(source),
+                wechat: true,
+                when: 19,
+                ..Default::default()
+            })
+            .to_vec();
+        for r in &mut readers {
+            assert!(r.accept_flash(now));
+            assert!(!r.accept_flash(now + Duration::from_millis(150)));
+            r.when = 19;
+            let same = row("测试\n[1]\n消息\n23:59").unwrap();
+            r.job = Some(thread::spawn(move || vec![same]));
+        }
+        let mut generic = alerts.clone();
+        assert!(readers[0].acknowledge(&mut generic, true, &[]));
+        assert_eq!(generic, [alerts[1].clone()]);
+        for r in readers.iter_mut().rev() {
+            while !r.job.as_ref().unwrap().is_finished() {
+                thread::yield_now();
+            }
+            assert!(r.poll(&mut alerts));
+        }
+        assert_eq!(alerts.len(), 2);
+        assert_eq!(alerts[0].id, alerts[1].id);
+        assert_eq!(alerts[0].source, Some(sources[0]));
+        assert_eq!(alerts[1].source, Some(sources[1]));
+        let first = alerts[0].clone();
+        assert!(readers[0].acknowledge(&mut alerts, false, &[first]));
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].source, Some(sources[1]));
+        assert_eq!(readers[1].prior.len(), 1);
+    }
+
     #[test]
     fn opening_chat_acknowledges_only_generic_wechat_alerts() {
         let mut reader = Reader::default();

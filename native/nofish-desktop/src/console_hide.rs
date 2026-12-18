@@ -403,8 +403,7 @@ impl Desk {
     pub(super) fn prepare_restore(&mut self, hwnd: HWND, pid: u32) {
         self.console.restoring = None;
         if self.isolated
-            || self.console.side_area.is_none()
-            || !taskbar_enabled(self.data.dock(), true)
+            || !taskbar_enabled(self.data.dock(), self.console.side_area.is_some())
             || !display::restores_maximized(hwnd, pid, self.work)
         {
             return;
@@ -464,8 +463,7 @@ impl Desk {
         // SW_RESTORE is asynchronous. Keep the taskbar visible across intermediate
         // DWM rectangles until actual coverage takes over, or the restore fails.
         if let Some((id, deadline)) = self.console.restoring {
-            if !left
-                || !taskbar
+            if !taskbar
                 || Instant::now() >= deadline
                 || covered.is_some_and(|(h, _)| h == id)
                 || background == Some(id)

@@ -1,6 +1,8 @@
 //! Spatial pop and crystal glide for a Console window switch. One temporary DWM
 //! thumbnail, no screen copies and no style changes to the source window.
 use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use windows_sys::Win32::Graphics::{
     Dwm::*,
@@ -20,6 +22,7 @@ const RESTORE_COVER: f32 = 0.200;
 
 fn handoff_alpha(elapsed: f32, from_minimized: bool) -> Option<u8> {
     if from_minimized {
+        // 窗口位置已稳定、合成器已提交，都不代表应用已经画好第一帧。
         return (elapsed < RESTORE_COVER).then_some(255);
     }
     let t = ((elapsed - REDRAW_GRACE) / CROSSFADE).clamp(0., 1.);
@@ -154,40 +157,104 @@ fn place(hwnd: HWND, minimize: bool) -> bool {
     unsafe { SetWindowPlacement(hwnd, &p) != 0 }
 }
 
-// The asynchronous placement flag replays the OS minimize animation on
-// other threads. Run normal placement away from the UI, with at most one
-// pending call, even if a destination stops responding.
-pub(super) fn switch(hwnd: HWND, pid: u32, minimize: bool, covered: bool) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if !minimize && unsafe { IsIconic(hwnd) } == 0 || BUSY.swap(true, Ordering::AcqRel) {
+// 一次只向外部程序发送一个同步布局请求，避免卡住界面线程。
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+fn suppress_transitions(hwnd: HWND, disabled: bool) -> bool {
+    let value = i32::from(disabled);
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            std::ptr::from_ref(&value).cast(),
+            size_of::<i32>() as u32,
+        ) >= 0
+    }
+}
+
+// Edge 等 Chromium 窗口可能在布局操作后再执行一次系统缩放。
+// 只在切换期间处理目标窗口，不写系统设置，不接管其他程序的动画偏好。
+struct ChromiumSwitch {
+    hwnd: HWND,
+    pid: u32,
+}
+impl ChromiumSwitch {
+    fn begin(hwnd: HWND, pid: u32) -> Option<Self> {
+        let mut class = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+        if len <= 0
+            || !String::from_utf16_lossy(&class[..len as usize]).starts_with("Chrome_WidgetWin_")
+        {
+            return None;
+        }
+        // 部分 Windows 版本仅支持设置此属性。可读且已禁用时保留原值。
+        let mut previous = 0i32;
+        let readable = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                std::ptr::from_mut(&mut previous).cast(),
+                size_of::<i32>() as u32,
+            ) >= 0
+        };
+        if (readable && previous != 0) || !suppress_transitions(hwnd, true) {
+            return None;
+        }
+        Some(Self { hwnd, pid })
+    }
+}
+impl Drop for ChromiumSwitch {
+    fn drop(&mut self) {
+        let mut owner = 0;
+        if unsafe { GetWindowThreadProcessId(self.hwnd, &mut owner) } != 0 && owner == self.pid {
+            suppress_transitions(self.hwnd, false);
+        }
+    }
+}
+
+// 返回值表示是否继续绘制本次过渡。走系统兼容路径时要同时停掉缩略图动画。
+pub(super) fn switch(hwnd: HWND, pid: u32, minimize: bool, fx: Option<&mut Transition>) -> bool {
+    if !minimize && unsafe { IsIconic(hwnd) } == 0 {
+        running::Tasks::apply(hwnd, false);
+        return fx.is_some_and(|f| !f.from_minimized);
+    }
+    if BUSY.swap(true, Ordering::AcqRel) {
         running::Tasks::apply(hwnd, minimize);
-        return;
+        return false;
     }
     let handle = hwnd as usize;
+    let fallback = fx.map(|f| Arc::clone(&f.native_fallback));
+    let covered = fallback.is_some();
     let worker = std::thread::Builder::new()
         .name("window-switch".into())
         .spawn(move || unsafe {
-            // Commit the full-size cover before the source can change.
-            // A compositor wait must never block Console's message pump.
-            if covered {
-                DwmFlush();
-            }
             let h = handle as HWND;
             let mut owner = 0;
             if GetWindowThreadProcessId(h, &mut owner) != 0
                 && owner == pid
                 && IsWindowVisible(h) != 0
             {
+                let chrome = ChromiumSwitch::begin(h, pid);
+                if covered || chrome.is_some() {
+                    DwmFlush();
+                }
                 diagnostics::switches::mark(h, "placement-request");
-                if !place(h, minimize) {
-                    diagnostics::switches::mark(h, "placement-failed");
-                    running::Tasks::apply(h, minimize);
-                } else {
+                let placed = place(h, minimize);
+                if placed {
                     diagnostics::switches::mark(h, "placement-ok");
                     if !minimize && GetForegroundWindow() != h {
                         SetForegroundWindow(h);
                     }
+                } else {
+                    diagnostics::switches::mark(h, "placement-failed");
+                    if let Some(flag) = fallback {
+                        flag.store(true, Ordering::Release);
+                    }
+                    running::Tasks::apply(h, minimize);
+                }
+                // 先提交真实窗口的状态，再释放临时的系统过渡限制。
+                if chrome.is_some() {
+                    DwmFlush();
                 }
             }
             BUSY.store(false, Ordering::Release);
@@ -195,7 +262,9 @@ pub(super) fn switch(hwnd: HWND, pid: u32, minimize: bool, covered: bool) {
     if worker.is_err() {
         BUSY.store(false, Ordering::Release);
         running::Tasks::apply(hwnd, minimize);
+        return false;
     }
+    covered
 }
 
 fn frame(hwnd: HWND, size: SIZE) -> Option<R> {
@@ -264,6 +333,7 @@ pub(super) struct Transition {
     phase: Phase,
     layout: Layout,
     from_minimized: bool,
+    native_fallback: Arc<AtomicBool>,
 }
 impl Drop for Transition {
     fn drop(&mut self) {
@@ -277,6 +347,9 @@ impl Drop for Transition {
 }
 impl Transition {
     pub(super) fn for_window(hwnd: HWND, pid: u32, minimize: bool, effect: Effect) -> Option<Self> {
+        if BUSY.load(Ordering::Acquire) {
+            return None;
+        }
         let phase = if minimize {
             Phase::Minimizing(hwnd)
         } else {
@@ -288,9 +361,7 @@ impl Transition {
         };
         let fx = Self::begin(hwnd, phase, effect)?;
         diagnostics::switches::mark(hwnd, effect.style.key());
-        if minimize {
-            fx.freeze();
-        }
+        // 收起时不能冻结，否则部分系统会锁住整段动画的矩形和透明度。
         Some(fx)
     }
     fn begin(source: HWND, phase: Phase, effect: Effect) -> Option<Self> {
@@ -317,7 +388,9 @@ impl Transition {
             if host.is_null() {
                 return None;
             }
+            suppress_transitions(host, true);
             let mut fx = Self {
+                native_fallback: Arc::new(AtomicBool::new(false)),
                 started: Instant::now(),
                 host,
                 token: 0,
@@ -365,9 +438,10 @@ impl Transition {
             Some(fx)
         }
     }
-    fn freeze(&self) {
-        // Optional DWM hint (not in the public SDK). Send it on its own:
-        // if unsupported the existing live thumbnail and timing still work.
+    fn hold_restore_frame(&self) {
+        debug_assert!(self.from_minimized && matches!(self.phase, Phase::Appear { .. }));
+        // 还原结束时画面已完全不透明，不再移动。保持这一帧，避免同步显示
+        // Chromium 重建表面时短暂的空白。此提示非公开接口，失败时沿用普通预览。
         const DWM_TNP_FREEZE: u32 = 0x100000;
         let props = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: DWM_TNP_FREEZE,
@@ -389,6 +463,9 @@ impl Transition {
         unsafe { DwmUpdateThumbnailProperties(self.token, &props) >= 0 }
     }
     fn advance(&mut self, t: f32) -> bool {
+        if self.native_fallback.load(Ordering::Acquire) {
+            return false;
+        }
         match self.phase {
             Phase::Minimizing(hwnd) => unsafe {
                 if IsWindowVisible(hwnd) == 0 {
@@ -495,11 +572,13 @@ impl Transition {
                     return true;
                 }
                 let covered = self.draw(1.);
-                if covered {
-                    self.freeze();
+                if covered && self.from_minimized {
+                    self.hold_restore_frame();
                 }
                 diagnostics::switches::mark(hwnd, "handoff-request");
-                switch(hwnd, pid, false, covered);
+                if !switch(hwnd, pid, false, covered.then_some(self)) {
+                    return false;
+                }
                 self.phase = Phase::Handoff {
                     hwnd,
                     pid,
@@ -574,6 +653,14 @@ fn restore_has_no_frame_with_two_blended_window_sizes() {
         assert!(handed_off);
     }
     assert_eq!(handoff_alpha(0.113, true), Some(255));
+    assert_eq!(handoff_alpha(RESTORE_COVER, true), None);
+}
+
+#[test]
+fn restore_cover_survives_early_compositor_acknowledgement() {
+    for t in [REDRAW_GRACE, 0.102, 0.117, RESTORE_COVER - 0.001] {
+        assert_eq!(handoff_alpha(t, true), Some(255));
+    }
     assert_eq!(handoff_alpha(RESTORE_COVER, true), None);
 }
 

@@ -9,6 +9,27 @@ pub struct TrayButton {
     element: IUIAutomationElement,
 }
 impl TrayButton {
+    #[cfg(test)]
+    pub(super) fn same_element(&self, other: &Self) -> bool {
+        unsafe {
+            let Ok(ui) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_ALL)
+            else {
+                return false;
+            };
+            ui.CompareElements(&self.element, &other.element)
+                .is_ok_and(|same| same.as_bool())
+        }
+    }
+    pub(super) fn bounds(&self) -> Option<RECT> {
+        let r = unsafe { self.element.CurrentBoundingRectangle() }.ok()?;
+        Some(RECT {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        })
+    }
+
     pub fn invoke(&self, right: bool) -> Result<()> {
         unsafe {
             if right {
@@ -248,9 +269,13 @@ impl NotificationApp {
             });
         valid.then(|| format!("codex://threads/{id}"))
     }
-    pub fn open_message(self, owner: HWND, id: &str, title: &str) {
+    pub fn open_message(
+        self,
+        owner: HWND,
+        card: feed::Card,
+    ) -> Option<std::thread::JoinHandle<Option<feed::Card>>> {
         if self == Self::Codex
-            && let Some(link) = Self::thread_link(id)
+            && let Some(link) = Self::thread_link(&card.id)
             && unsafe {
                 ShellExecuteW(
                     owner,
@@ -262,7 +287,7 @@ impl NotificationApp {
                 ) as isize
             } > 32
         {
-            return;
+            return None;
         }
         if self == Self::Codex {
             let window = self.window();
@@ -275,26 +300,33 @@ impl NotificationApp {
                         SwitchToThisWindow(window, 1);
                     }
                 }
-                return;
+                return None;
             }
         }
         // 微信托盘和会话定位可能跨进程等待，不能在灵动岛的消息线程调用。
-        let (id, title) = (id.to_owned(), title.to_owned());
         let result = std::thread::Builder::new()
             .name("notification-open".into())
             .spawn(move || {
-                if self == Self::WeChat && wechat::open_existing(&id, &title) {
-                    return;
+                if self == Self::WeChat {
+                    if wechat::open_existing(card.source, &card.id, &card.title) {
+                        return Some(card);
+                    }
+                    if card.source.is_some() {
+                        message(null_mut(), "未能唤醒对应的微信。通知已保留，请稍后重试。");
+                        return None;
+                    }
                 }
                 let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 self.open_missing(null_mut());
                 if com.is_ok() {
                     unsafe { CoUninitialize() };
                 }
+                None
             });
         if result.is_err() {
             message(owner, "无法启动通知跳转任务，请重试。");
         }
+        result.ok()
     }
 
     fn open_missing(self, owner: HWND) {

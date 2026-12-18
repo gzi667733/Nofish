@@ -1,6 +1,6 @@
 [package]
 name = "nofish-desktop"
-version = "0.2.0"
+version = "0.2.1"
 authors = ["不吃鱼pro"]
 edition = "2024"
 publish = false

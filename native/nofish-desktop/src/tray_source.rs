@@ -17,6 +17,18 @@ pub(super) enum Id {
 
 impl Id {
     pub(super) fn live(self) -> bool {
+        self.bounds().is_some()
+    }
+
+    pub(super) fn pid(self) -> Option<u32> {
+        let Self::Window(h, _) = self else {
+            return None;
+        };
+        let mut pid = 0;
+        (unsafe { GetWindowThreadProcessId(h as HWND, &mut pid) } != 0 && pid != 0).then_some(pid)
+    }
+
+    pub(super) fn bounds(self) -> Option<RECT> {
         let mut id = NOTIFYICONIDENTIFIER {
             cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
             ..Default::default()
@@ -25,13 +37,14 @@ impl Id {
             Self::Guid(g) => id.guidItem = windows_sys::core::GUID::from_u128(g),
             Self::Window(h, uid) => {
                 if unsafe { IsWindow(h as HWND) } == 0 {
-                    return false;
+                    return None;
                 }
                 id.hWnd = h as HWND;
                 id.uID = uid;
             }
         }
-        unsafe { Shell_NotifyIconGetRect(&id, &mut RECT::default()) == S_OK }
+        let mut rect = RECT::default();
+        (unsafe { Shell_NotifyIconGetRect(&id, &mut rect) } == S_OK).then_some(rect)
     }
 }
 
@@ -192,6 +205,15 @@ fn label(exe: &str, tip: &str, id: Id) -> String {
 }
 
 pub(super) fn items() -> Vec<TrayItem> {
+    inventory(false)
+}
+
+// 通知跳转还需识别固定在系统任务栏的微信。只查微信注册项，不加载图片。
+pub(super) fn wechat_ids() -> Vec<Id> {
+    inventory(true).into_iter().map(|item| item.id).collect()
+}
+
+fn inventory(wechat_only: bool) -> Vec<TrayItem> {
     unsafe {
         let Some(root) = Key::open(
             HKEY_CURRENT_USER,
@@ -232,7 +254,7 @@ pub(super) fn items() -> Vec<TrayItem> {
             let Some(key) = Key::open(root.0, &child) else {
                 continue;
             };
-            if key.number("IsPromoted") == Some(1) {
+            if !wechat_only && key.number("IsPromoted") == Some(1) {
                 continue;
             }
             let exe = key
@@ -241,7 +263,9 @@ pub(super) fn items() -> Vec<TrayItem> {
                 .next()
                 .unwrap_or("")
                 .to_lowercase();
-            if exe.is_empty() {
+            if exe.is_empty()
+                || (wechat_only && !matches!(exe.as_str(), "wechat.exe" | "weixin.exe"))
+            {
                 continue;
             }
             let rank = text(&child)
@@ -255,7 +279,11 @@ pub(super) fn items() -> Vec<TrayItem> {
                         rank,
                         TrayItem {
                             name: label(&exe, &key.string("InitialTooltip"), id),
-                            icon: key.picture(&exe),
+                            icon: if wechat_only {
+                                Vec::new()
+                            } else {
+                                key.picture(&exe)
+                            },
                             id,
                         },
                     ));
@@ -413,9 +441,10 @@ mod tests {
         );
     }
     #[test]
-    #[ignore = "read-only check against an initialized Windows 11 tray"]
+    #[ignore = "只读核对 Windows 11 托盘，双开时短暂展开系统托盘"]
     fn compare_live_targets() {
         unsafe {
+            let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let com = windows::Win32::System::Com::CoInitializeEx(
                 None,
                 windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
@@ -424,23 +453,30 @@ mod tests {
             let apps = items();
             let elapsed = start.elapsed();
             let buttons = system::tray_buttons().unwrap();
-            let matched: HashSet<_> = (0..apps.len())
-                .filter_map(|i| target(&apps, i, buttons.iter().map(|b| b.name.as_str())))
-                .collect();
+            let mut matched = HashSet::new();
+            for (i, item) in apps.iter().enumerate() {
+                let index = if item.name == "微信"
+                    && apps.iter().filter(|item| item.name == "微信").count() > 1
+                {
+                    let actual =
+                        tray_recovery::wechat_button(GetForegroundWindow(), item.id, || false)
+                            .expect("定位双开微信按钮");
+                    buttons.iter().position(|b| actual.same_element(b))
+                } else {
+                    target(&apps, i, buttons.iter().map(|b| b.name.as_str()))
+                };
+                let Some(index) = index else {
+                    panic!("未找到第 {} 个图标的唯一按钮", i + 1);
+                };
+                assert!(matched.insert(index), "两个图标匹配到了同一个按钮");
+            }
+            SetThreadDpiAwarenessContext(previous);
             println!(
                 "live={} unique_buttons={} shell={} elapsed={elapsed:?}",
                 apps.len(),
                 matched.len(),
                 buttons.len()
             );
-            for (i, a) in apps.iter().enumerate() {
-                println!(
-                    "{} => {:?} bytes={}",
-                    a.name,
-                    target(&apps, i, buttons.iter().map(|b| b.name.as_str())),
-                    a.icon.len()
-                );
-            }
             assert!(!apps.is_empty());
             assert_eq!(matched.len(), apps.len());
             assert_eq!(matched.len(), buttons.len());

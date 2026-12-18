@@ -3,7 +3,10 @@ use super::*;
 impl Desk {
     fn open_notification(&mut self, card: feed::Card) {
         let app = card.app();
-        self.isle.feed.dismiss(|c| c == &card);
+        // 双开时只在对应窗口被唤醒后清除该条消息，失败时保留重试入口。
+        if self.isolated || !card.wechat {
+            self.isle.feed.dismiss(|c| c == &card);
+        }
         self.expand(None);
         if self.isolated {
             #[cfg(test)]
@@ -12,7 +15,11 @@ impl Desk {
             }
             return;
         }
-        app.open_message(self.main, &card.id, &card.title);
+        if let Some(job) = app.open_message(self.main, card)
+            && app == NotificationApp::WeChat
+        {
+            self.isle.feed.opening.push(job);
+        }
     }
     pub(super) fn panel_click(&mut self, x: i32, y: i32, w: i32) {
         if self.isle.reveal.is_some() {

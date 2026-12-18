@@ -216,18 +216,18 @@ impl Tasks {
                 );
                 return None;
             }
-            let fade = effect
+            let mut fade = effect
                 .and_then(|style| window_motion::Transition::for_window(h, pid, minimize, style));
-            // Minimize behind the fading surface. On activation we hand
-            // focus to the real window as the fade reaches full opacity.
+            // 开关只决定是否绘制动画。关闭时也使用同步布局，避免改走系统的收起动画。
             if effect.is_none() {
                 diagnostics::switches::mark(h, "no-animation");
-                Self::apply(h, minimize);
-            } else if minimize || fade.is_none() {
-                if fade.is_none() {
-                    diagnostics::switches::mark(h, "animation-unavailable");
-                }
-                window_motion::switch(h, pid, minimize, fade.is_some());
+            } else if fade.is_none() {
+                diagnostics::switches::mark(h, "animation-unavailable");
+            }
+            if (minimize || fade.is_none())
+                && !window_motion::switch(h, pid, minimize, fade.as_mut())
+            {
+                return None;
             }
             fade
         }
@@ -636,6 +636,15 @@ pub(super) fn check_switch_window(d: &mut Desk) {
             assert_ne!(IsZoomed(h), 0);
             assert!(d.window_fade.is_none());
         }
+        // 关闭动效后仍须保持最大化状态，且两个方向都不创建预览层。
+        d.data.settings["appearance"]["windowAnimation"] = false.into();
+        for minimize in [true, false] {
+            d.activate_running(0, false, if minimize { h } else { null_mut() });
+            assert!(d.window_fade.is_none());
+            pump(d);
+            assert_eq!(IsIconic(h) != 0, minimize);
+        }
+        assert_ne!(IsZoomed(h), 0);
         let had_focus = GetForegroundWindow() == h;
         DestroyWindow(h);
         if had_focus && !original.is_null() {

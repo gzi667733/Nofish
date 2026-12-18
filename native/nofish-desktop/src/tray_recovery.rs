@@ -320,6 +320,126 @@ pub(super) fn initialize_overflow(owner: HWND, cancelled: impl Fn() -> bool) {
     }
 }
 
+// 仅接受实时注册区域的中心落在唯一微信按钮内。折叠状态的空矩形不能定位。
+fn matching_button(rect: RECT, buttons: impl Iterator<Item = (usize, RECT)>) -> Option<usize> {
+    if rect.left >= rect.right || rect.top >= rect.bottom {
+        return None;
+    }
+    let x = rect.left.midpoint(rect.right);
+    let y = rect.top.midpoint(rect.bottom);
+    let mut hits =
+        buttons.filter(|(_, r)| r.left <= x && x < r.right && r.top <= y && y < r.bottom);
+    let (idx, _) = hits.next()?;
+    hits.next().is_none().then_some(idx)
+}
+
+fn locate_wechat(
+    id: tray_source::Id,
+    mut buttons: Vec<system::TrayButton>,
+) -> Option<system::TrayButton> {
+    let index = matching_button(
+        id.bounds()?,
+        buttons
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| system::wechat_tray_name(&b.name))
+            .filter_map(|(i, b)| Some((i, b.bounds()?))),
+    )?;
+    let button = buttons.swap_remove(index);
+    // Explorer 可能在查询期间重新排列图标。
+    matching_button(id.bounds()?, std::iter::once((index, button.bounds()?)))?;
+    Some(button)
+}
+
+// 资源管理器收起面板时会让多个注册项共享箭头坐标。只在定位同名图标时临时展开。
+pub(super) fn wechat_button(
+    owner: HWND,
+    id: tray_source::Id,
+    cancelled: impl Fn() -> bool,
+) -> Option<system::TrayButton> {
+    if owner.is_null() || !id.live() || cancelled() {
+        return None;
+    }
+    unsafe {
+        if let Some(button) =
+            locate_wechat(id, system::tray_buttons().unwrap_or_default()).or_else(|| {
+                locate_wechat(
+                    id,
+                    system::tray_buttons_at(taskbar_bridge()).unwrap_or_default(),
+                )
+            })
+        {
+            return Some(button);
+        }
+        // 上一次收起仍在动画中时，宿主可能可见，但它的按钮已没有坐标。
+        let mut trigger = None;
+        for _ in 0..16 {
+            if cancelled() || !id.live() {
+                return None;
+            }
+            let host = shell_window(HOST);
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != owner && fg != host && fg != shell_window("Shell_TrayWnd") {
+                return None;
+            }
+            if fg == owner && IsWindowVisible(host) == 0 {
+                trigger = request_overflow(owner).ok().flatten();
+                if trigger.is_some() {
+                    break;
+                }
+            } else if fg == host
+                && !host.is_null()
+                && IsWindowVisible(host) != 0
+                && let Some(button) = locate_wechat(id, system::tray_buttons().unwrap_or_default())
+            {
+                return Some(button);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let trigger = trigger?;
+        let mut selected = None;
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            let host = shell_window(HOST);
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != owner && fg != host && fg != shell_window("Shell_TrayWnd") {
+                break;
+            }
+            if !host.is_null() && IsWindowVisible(host) != 0 {
+                if !cancelled() {
+                    selected = locate_wechat(id, system::tray_buttons().unwrap_or_default());
+                }
+                if selected.is_some() || cancelled() {
+                    break;
+                }
+            }
+        }
+        let host = shell_window(HOST);
+        let fg = GetForegroundWindow();
+        if !host.is_null() && IsWindowVisible(host) != 0 && (fg == host || fg == owner) {
+            let _ = trigger.Invoke();
+        }
+        // 折叠托盘归还前台有短暂延迟。用户切到其他软件后不再抢回焦点。
+        for _ in 0..12 {
+            let fg = GetForegroundWindow();
+            if fg == owner && IsWindowVisible(host) == 0 {
+                break;
+            }
+            if !fg.is_null() && fg != owner && fg != host && fg != shell_window("Shell_TrayWnd") {
+                break;
+            }
+            if fg != owner && !fg.is_null() && !cancelled() && IsWindowVisible(owner) != 0 {
+                SetForegroundWindow(owner);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        if cancelled() || !id.live() {
+            return None;
+        }
+        selected
+    }
+}
+
 // Keep the UI Automation interfaces in the apartment that obtained them.
 fn invoke(
     owner: HWND,
@@ -329,6 +449,25 @@ fn invoke(
     stop: &std::sync::atomic::AtomicBool,
 ) -> bool {
     let cancelled = || stop.load(std::sync::atomic::Ordering::Acquire);
+    if let Some(item) = items.get(index)
+        && item.name == "微信"
+        && items.iter().filter(|x| x.name == "微信").count() > 1
+    {
+        if cancelled() || unsafe { GetForegroundWindow() != owner } {
+            return false;
+        }
+        let pid = item.id.pid();
+        let Some(button) = wechat_button(owner, item.id, cancelled) else {
+            return false;
+        };
+        // 关闭折叠托盘时前台可能短暂属于资源管理器。此时已锁定按钮，
+        // 按本次请求是否仍有效、图标身份是否保持不变决定是否投递。
+        return !cancelled()
+            && item.live()
+            && item.id.pid() == pid
+            && unsafe { IsWindow(owner) != 0 }
+            && button.invoke(right).is_ok();
+    }
     let mut requested = false;
     for delay in std::iter::once(0).chain(DELAYS) {
         if delay != 0 {
@@ -435,5 +574,56 @@ mod tests {
         assert!(!state.pending());
         assert_eq!(std::iter::from_fn(|| state.delay()).sum::<u32>(), 1345);
         assert!(state.delay().is_none());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn same_name_buttons_follow_live_geometry() {
+    let rect = |x| RECT {
+        left: x,
+        top: 50,
+        right: x + 48,
+        bottom: 98,
+    };
+    let list = [(4, rect(-50)), (1, rect(0)), (9, RECT::default())];
+    assert_eq!(matching_button(rect(0), list.into_iter()), Some(1));
+    assert_eq!(matching_button(rect(-50), list.into_iter().rev()), Some(4));
+    assert_eq!(matching_button(rect(70), list.into_iter()), None);
+    assert_eq!(matching_button(RECT::default(), list.into_iter()), None);
+    assert_eq!(
+        matching_button(rect(0), [(1, rect(0)), (2, rect(0))].into_iter()),
+        None
+    );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "展开系统托盘核对微信图标与按钮，不点击微信"]
+fn locate_registered_wechat() {
+    use windows::Win32::System::Com::*;
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+        let items = tray_source::items();
+        let mut hits = 0;
+        let mut count = 0;
+        for item in items.iter().filter(|item| item.name == "微信") {
+            count += 1;
+            let owner = GetForegroundWindow();
+            let button = wechat_button(owner, item.id, || false);
+            println!(
+                "有进程={}，定位按钮={}，恢复前台={}",
+                item.id.pid().is_some(),
+                button.is_some(),
+                GetForegroundWindow() == owner
+            );
+            if button.is_some() {
+                hits += 1;
+            }
+        }
+        CoUninitialize();
+        SetThreadDpiAwarenessContext(previous);
+        assert!(count > 0 && count == hits);
     }
 }
