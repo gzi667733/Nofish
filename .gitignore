@@ -1,0 +1,20 @@
+# Build output and local application data
+bin/
+dist/
+/media/
+target/
+Data/
+
+# Local tools and reports
+.vscode/
+.idea/
+tmp/
+Reports/
+*.log
+Thumbs.db
+Desktop.ini
+
+# 仅本机使用的构建选项与私有页面素材
+/.cargo/config.toml
+/native/nofish-desktop/src/settings/sponsor.rs
+/native/nofish-desktop/assets/private/

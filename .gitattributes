@@ -1,0 +1,14 @@
+* text=auto eol=lf
+
+# Preserve the exact bytes of third-party materials.
+docs/third-party/** -text
+native/nofish-desktop/fonts/** -text
+native/nofish-desktop/assets/rust-notices.txt -text
+*.png binary
+*.jpg binary
+*.ico binary
+*.webp binary
+*.exe binary
+*.ttf binary
+*.zip binary
+*.mp4 binary

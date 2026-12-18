@@ -1,0 +1,16 @@
+Nofish 天气数据来源
+
+天气预报来自挪威气象局 MET Norway 的 Locationforecast 2.0。
+https://api.met.no/weatherapi/locationforecast/2.0/documentation
+https://api.met.no/doc/License
+Nofish 将预报按城市当地的日历日期汇总，转换单位、匹配天气图标，并根据剩余预报时段计算温度范围和降水概率峰值。当天范围仅覆盖仍有的预报时段。日出日落、体感温度及穿衣建议由 Nofish 估算，供参考。
+
+离线地名和坐标来自 GeoNames，数据提取于 2026-12-17。
+https://www.geonames.org/
+https://download.geonames.org/export/dump/cities15000.zip
+https://download.geonames.org/export/dump/CN.zip
+Nofish 筛选了部分城市及行政区，合并了地名和中文别名，按行政级别与人口等排序，并将中心坐标保留到小数点后两位。同名地区可能匹配到其他地方。
+
+两项数据适用 Creative Commons Attribution 4.0 International（CC BY 4.0）。
+https://creativecommons.org/licenses/by/4.0/
+数据提供方未对 Nofish 作出认可或担保。Nofish 的软件使用条款不限制上述数据许可授予的权利。
