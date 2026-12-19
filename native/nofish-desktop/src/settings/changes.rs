@@ -109,6 +109,7 @@ impl Desk {
                 self.preview_window_animation();
                 return;
             }
+            Update(action) => return self.update_action(action),
             Privacy => {
                 let show = !self.options.privacy;
                 self.options.clear();
@@ -313,6 +314,7 @@ fn apply(v: &mut Value, op: Op, i: usize, name: String) {
                 "directories": [],
                 "iconSize": 48
             }));
+            seed_computer(folders.as_array_mut().unwrap().last_mut().unwrap());
         }
         Remove => {
             v["dock"]["folders"].as_array_mut().unwrap().remove(i);

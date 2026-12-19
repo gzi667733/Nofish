@@ -73,7 +73,7 @@ impl Desk {
             VK_DELETE => {
                 if pos < count {
                     match self.page {
-                        Launcher => self.query_char(127),
+                        Launcher | Quick => self.query_char(127),
                         Settings => {
                             self.pref_input(127);
                         }

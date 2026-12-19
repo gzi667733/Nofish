@@ -496,25 +496,66 @@ impl Ui<'_> {
         }
         self.note(492, "所有控制中心卡片共用所选渐变。");
     }
-    fn about(&mut self) {
-        self.c.draw_png(r(244, 96, 72, 72), tray_source::BRAND, 72);
+    fn about(&mut self, u: &update::Updater) {
+        use update::Action::*;
+        let button = |a| Pref(Update(a));
+        self.c.draw_png(r(244, 84, 64, 64), tray_source::BRAND, 64);
         self.c
-            .label(r(338, 98, 380, 40), "Nofish", 26, WHITE, 0, true);
-        self.c
-            .label(r(338, 138, 380, 26), "正式版", 14, LOW, 0, false);
-        self.rule(202);
-        for (i, (label, value)) in [
-            ("版本号", env!("CARGO_PKG_VERSION")),
-            ("开发者", env!("CARGO_PKG_AUTHORS")),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let y = 218 + i as i32 * 64;
-            self.label(244, y, 180, label);
-            self.c.label(r(424, y, 512, 34), value, 15, WHITE, 2, true);
-            self.rule(y + 48);
+            .label(r(328, 84, 360, 37), "Nofish", 24, WHITE, 0, true);
+        self.c.label(
+            r(328, 122, 440, 26),
+            concat!(
+                "正式版  ",
+                env!("CARGO_PKG_VERSION"),
+                "     ·     开发者  ",
+                env!("CARGO_PKG_AUTHORS")
+            ),
+            14,
+            LOW,
+            0,
+            false,
+        );
+        if !u.downloading && !u.checking() {
+            self.btn(r(792, 98, 144, 36), "检查更新", button(Check), false);
         }
+        self.rule(174);
+        self.c
+            .label(r(244, 188, 400, 34), "软件更新", 16, WHITE, 0, true);
+        if cfg!(feature = "single-exe") {
+            self.toggle_in(760..936, 188, "每天自动检查", u.auto(), button(Auto));
+        }
+        self.c.label(
+            r(244, 231, 692, 31),
+            &u.status(),
+            14,
+            if u.version().is_some() { ACCENT } else { LOW },
+            0,
+            false,
+        );
+        if u.downloading {
+            self.btn(r(244, 277, 128, 36), "取消下载", button(Cancel), false);
+        } else if u.version().is_some() {
+            if cfg!(feature = "single-exe") {
+                self.btn(
+                    r(244, 277, 150, 36),
+                    "立即更新并重启",
+                    button(Install),
+                    true,
+                );
+            } else {
+                self.c
+                    .label(r(244, 277, 155, 36), "开发版请手动构建", 13, LOW, 0, false);
+            }
+            self.btn(r(406, 277, 120, 36), "稍后提醒", button(Later), false);
+            self.btn(r(538, 277, 134, 36), "忽略此版本", button(Ignore), false);
+            self.btn(r(802, 277, 134, 36), "查看更新日志", button(Notes), false);
+        } else {
+            self.note(
+                274,
+                "通过 GitHub 检查更新。更新时保留设置、快捷方式、分类和排列顺序。",
+            );
+        }
+        self.rule(337);
         self.c
             .label(r(244, 355, 400, 32), "隐私与数据", 16, WHITE, 0, true);
         self.btn(r(792, 353, 144, 36), "查看隐私说明", Pref(Privacy), true);
@@ -543,7 +584,7 @@ impl Ui<'_> {
         for (i,(title,a,b)) in [
             ("微信通知与 Codex 会话","读取微信窗口提醒、可访问的会话标签和已授权的通知。读取本机 Codex 会话记录以显示未读回复。","通知摘要在内存中处理，已读标记保存在本地。关闭灵动岛可暂停读取，分享屏幕前请留意消息预览。"),
             ("应用图标与文件搜索","通知图标取自本机应用。全盘搜索按需索引本地 NTFS 磁盘的文件名、目录关系等，不索引文件正文。","关闭搜索会保留索引。关闭后右键全盘搜索开关，可卸载索引服务并清除索引。映射文件夹操作会修改原文件。"),
-            ("天气与网络","城市名在本机匹配。填写城市后，通过 HTTPS 发送城市中心坐标。服务方可见网络出口 IP 和应用版本。","清除城市可停止后续请求。本机最多保留 8 个地点的预报，断网时会标记缓存时间。"),
+            ("天气与网络","城市名在本机匹配。填写城市后，通过 HTTPS 发送城市中心坐标。服务方可见网络出口 IP 和应用版本。","清除城市可停止天气查询。更新检查会连接 GitHub，服务方可见 IP 和版本，可在「关于」关闭自动检查。"),
             ("本地存储与诊断","设置、路径、已读标记与有限的诊断日志留在本机。日志记录事件、时间和数值，不写入消息正文。","单文件版默认数据目录为 %LOCALAPPDATA%\\Nofish\\Data。完整说明见同级 Licenses\\Privacy.txt。"),
             ("气象数据与许可","MET Norway（api.met.no）提供预报，GeoNames（www.geonames.org）提供地名。时间按城市时区显示。","已筛选地名、取整坐标并汇总预报。两项数据均使用 CC BY 4.0，详见 https://creativecommons.org/licenses/by/4.0/"),
         ].into_iter().enumerate() {
@@ -599,6 +640,9 @@ impl Desk {
                 c.glyph(r(28, y, 31, 41), icon, 16, color);
             }
             c.label(r(70, y, 118, 41), name, 14, color, 0, tab == i);
+            if i == ABOUT && self.updates.version().is_some() {
+                c.fill(r(167, y + 17, 7, 7), 4, ACCENT);
+            }
             h.push((b, Pref(Tab(i))));
         }
         c.fill(r(28, 442, 154, 1), 0, 0xff28282a);
@@ -641,7 +685,7 @@ impl Desk {
             island::TAB => ui.island(),
             4 => ui.status(),
             ABOUT if self.options.privacy => return ui.privacy(),
-            ABOUT => return ui.about(),
+            ABOUT => return ui.about(&self.updates),
             SPONSOR => return canvas::sponsor::draw(ui.c, LOW),
             _ => unreachable!(),
         }

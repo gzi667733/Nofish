@@ -245,6 +245,9 @@ impl Desk {
                 12,
                 WHITE,
             );
+            if self.updates.version().is_some() {
+                c.fill(r(x + TRAY_WIDTH / 2 + 6, mid - 11, 6, 6), 3, 0xff77b8ff);
+            }
             a.push((r(x, 0, TRAY_WIDTH, h), Go(Tray)));
             x += TRAY_WIDTH;
             c.fill(r(x, 16, 1, h - 32), 0, 0x55ffffff);
@@ -272,6 +275,7 @@ impl Desk {
     pub fn panel_scale(&self) -> f64 {
         let (work, factor) = self.panel_space();
         let (w, h) = match self.page {
+            Quick => (840., 600.),
             Settings => (settings::SIZE.0 as f64, settings::SIZE.1 as f64),
             FontList => (384., 430.),
             Center => (372., 422.),
@@ -302,6 +306,7 @@ impl Desk {
                 },
             ),
             Calendar => (350, 342),
+            Quick => (840, 600),
             Settings => settings::SIZE,
             FontList => (384, 430),
             Tray => (
@@ -317,14 +322,14 @@ impl Desk {
         let h = ((h as f64 * scale).round() as i32).clamp(1, work.h.max(1));
         let center = if self.dirs() {
             self.files.center
-        } else if matches!(self.page, Settings | FontList) {
+        } else if matches!(self.page, Settings | FontList | Quick) {
             self.options.center
         } else {
             None
         };
         let pos = if let Some((x, y)) = center {
             (x - w / 2, y - h / 2)
-        } else if big || matches!(self.page, Settings | FontList) {
+        } else if big || matches!(self.page, Settings | FontList | Quick) {
             (work.x + (work.w - w) / 2, work.y + (work.h - h) / 2)
         } else {
             (
@@ -337,7 +342,7 @@ impl Desk {
             )
         };
         self.panel = work.fit(pos.0 as _, pos.1 as _, w, h);
-        let mut c = if matches!(self.page, Settings | FontList) {
+        let mut c = if matches!(self.page, Settings | FontList | Quick) {
             Canvas::settings(self.panel, scale, &self.data)
         } else if self.scroll.scrolling && self.scroll.glass.len() == w as usize * h as usize * 4 {
             let mut canvas = Canvas::blank(self.panel, scale, &self.data);
@@ -361,6 +366,10 @@ impl Desk {
         c.cursor = self.cursor.0;
         let w = c.width;
         self.hits.clear();
+        if self.page == Quick {
+            self.quick_table(&mut c);
+            return c;
+        }
         if self.page == Settings {
             self.preferences(&mut c);
             return c;
@@ -376,6 +385,23 @@ impl Desk {
         }
         if self.page == Tray {
             c.label(r(15, 5, w - 62, 30), "后台应用", 14, WHITE, 0, true);
+            if self.updates.version().is_some() {
+                let b = r(w - 119, 8, 72, 24);
+                c.fill(b, 8, 0xff203851);
+                c.label(
+                    b,
+                    if self.updates.downloading {
+                        "更新中"
+                    } else {
+                        "发现新版"
+                    },
+                    12,
+                    0xffa6d2ff,
+                    1,
+                    true,
+                );
+                hits.push((b, ShowUpdates));
+            }
             let close = r(w - 39, 7, 26, 26);
             c.fill(close, 9, 0x23ffffff);
             c.glyph(close, '\u{e711}', 10, WHITE);
@@ -566,11 +592,25 @@ impl Desk {
                 .last()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| text(&f["name"]).into());
-            c.label(r(left, 16, w - left - 272, 50), &title, 18, WHITE, 0, true);
+            c.label(
+                r(left, 16, w - left - if files { 272 } else { 356 }, 50),
+                &title,
+                18,
+                WHITE,
+                0,
+                true,
+            );
             if files && self.files.busy() {
                 c.label(r(w - 250, 23, 86, 37), "处理中…", 13, WHITE, 1, false);
             }
             if !files {
+                btn(
+                    c,
+                    hits,
+                    r(w - 343, 23, 84, 37),
+                    "快速添加",
+                    PickApp(quick::Op::Open),
+                );
                 btn(c, hits, r(w - 250, 23, 36, 37), "−", Resize(-4));
                 btn(c, hits, r(w - 207, 23, 36, 37), "+", Resize(4));
             }
@@ -589,8 +629,22 @@ impl Desk {
             }
             btn(c, hits, r(w - 68, 23, 38, 37), "×", Go(Closed));
         } else {
-            let b = r(30, 22, w - 449, 43);
-            let sx = w - 407;
+            let compact = w < 640;
+            let extra = if w >= 752 {
+                96
+            } else if compact {
+                -132
+            } else {
+                0
+            };
+            let quick_rect = if extra > 0 {
+                r(w - 400, 24, 86, 39)
+            } else {
+                r(w - 118, h - 39, 90, 29)
+            };
+            btn(c, hits, quick_rect, "快速添加", PickApp(quick::Op::Open));
+            let b = r(30, 22, (w - 449 - extra).max(52), 43);
+            let sx = w - 407 - extra;
             let toggle = r(sx, 25, 95, 37);
             hits.push((toggle, FullSearch));
             c.label(r(sx, 25, 42, 37), "全盘", 13, WHITE, 1, true);
@@ -608,7 +662,7 @@ impl Desk {
             hits.push((b, Search));
             c.glyph(r(37, 22, 38, 43), '\u{e721}', 16, WHITE);
             c.input(
-                r(76, 22, w - 536, 43),
+                r(76, 22, (w - 536 - extra).max(8), 43),
                 &self.query,
                 if disk {
                     "搜索文件和文件夹，如 *.pdf"
@@ -618,10 +672,22 @@ impl Desk {
                 WHITE,
             );
             if !self.query.is_empty() {
-                btn(c, hits, r(w - 459, 26, 34, 34), "×", Clear);
+                btn(c, hits, r(w - 459 - extra, 26, 34, 34), "×", Clear);
             }
-            btn(c, hits, r(w - 304, 24, 100, 39), "事件查看器", Event);
-            btn(c, hits, r(w - 194, 24, 112, 39), "终端 (管理员)", Terminal);
+            if compact {
+                for (x, icon, action) in [
+                    (w - 172, '\u{e9d9}', Event),
+                    (w - 124, '\u{e756}', Terminal),
+                ] {
+                    let b = r(x, 24, 40, 39);
+                    c.fill(b, 12, 0x24ffffff);
+                    c.glyph(b, icon, 17, WHITE);
+                    hits.push((b, action));
+                }
+            } else {
+                btn(c, hits, r(w - 304, 24, 100, 39), "事件查看器", Event);
+                btn(c, hits, r(w - 194, 24, 112, 39), "终端 (管理员)", Terminal);
+            }
             c.glyph(r(w - 74, 22, 46, 43), '\u{e7e8}', 20, WHITE);
             hits.push((r(w - 74, 22, 46, 43), Power));
         }
@@ -775,7 +841,7 @@ impl Desk {
                 0,
                 false,
             );
-            if !self.items.is_empty() {
+            if !self.items.is_empty() && w >= 752 {
                 let count = if self.items.len() == 200 {
                     "前 200 项".to_owned()
                 } else {

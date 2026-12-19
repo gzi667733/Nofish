@@ -92,16 +92,22 @@ impl Images {
         if path.is_empty() {
             return None;
         }
+        if path.starts_with("shell:") {
+            return Self::shell_sprite(path);
+        }
         unsafe { Self::read_shell(wide(path).as_ptr(), 0) }
     }
 
     pub(crate) fn package_sprite(app_id: &str) -> Option<Sprite> {
+        Self::shell_sprite(&format!(r"shell:AppsFolder\{app_id}"))
+    }
+    fn shell_sprite(path: &str) -> Option<Sprite> {
         use windows::{
             Win32::{System::Com::CoTaskMemFree, UI::Shell::SHParseDisplayName},
             core::PCWSTR,
         };
         use windows_sys::Win32::UI::Shell::SHGFI_PIDL;
-        let path = wide(format!(r"shell:AppsFolder\{app_id}"));
+        let path = wide(path);
         unsafe {
             let mut item = null_mut();
             SHParseDisplayName(PCWSTR(path.as_ptr()), None, &mut item, 0, None).ok()?;
@@ -114,8 +120,44 @@ impl Images {
         }
     }
 
+    fn usable(s: &Sprite) -> bool {
+        s.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] > 12 && p[..3].iter().any(|b| *b > 16))
+    }
+    fn resource(path: &str, index: i32) -> Option<Sprite> {
+        use windows_sys::Win32::UI::Shell::ExtractIconExW;
+        if !std::path::Path::new(path).is_absolute() || path.starts_with(r"\\") || index == -1 {
+            return None;
+        }
+        unsafe {
+            let mut icon = null_mut();
+            ExtractIconExW(wide(path).as_ptr(), index, &mut icon, null_mut(), 1);
+            if icon.is_null() {
+                return None;
+            }
+            let s = Self::shell_icon(icon);
+            DestroyIcon(icon);
+            s.filter(Self::usable)
+        }
+    }
+    fn shortcut_picture(link: &str, exe: &str) -> Option<Sprite> {
+        files::shortcut::program(link)
+            .and_then(|l| l.icon)
+            .and_then(|(file, i)| Self::resource(&file, i))
+            .or_else(|| Self::resource(exe, 0))
+            .or_else(|| Self::file_sprite(exe).filter(Self::usable))
+            .or_else(|| Self::file_sprite(link).filter(Self::usable))
+    }
     fn fetch(&mut self, app: &App, data: &Data) -> Option<Picture> {
-        if let Some(p) = self.0.get(&app.icon) {
+        let shortcut = app.target.to_ascii_lowercase().ends_with(".lnk");
+        let program_icon =
+            shortcut && app.target != app.icon && app.icon.to_ascii_lowercase().ends_with(".exe");
+        // 同一启动器的多个链接可各自指定图标。
+        let cache_key = if program_icon { &app.target } else { &app.icon };
+        if let Some(p) = self.0.get(cache_key) {
             return p.clone();
         }
         if self.0.len() >= 64 {
@@ -124,11 +166,29 @@ impl Images {
         unsafe {
             let mut p = null_mut();
             let file = app.cache(&data.root);
-            if file.is_file() {
+            if !program_icon && file.is_file() {
                 GdipLoadImageFromFile(wide(file.as_os_str()).as_ptr(), &mut p);
             }
-            let p = Self::decode(p).or_else(|| Self::file_sprite(&app.target).map(Rc::new));
-            self.0.insert(app.icon.clone(), p.clone());
+            let p = Self::decode(p)
+                .filter(|s| !shortcut || Self::usable(s))
+                .or_else(|| {
+                    if !shortcut {
+                        return Self::file_sprite(&app.target).map(Rc::new);
+                    }
+                    if program_icon {
+                        return Self::shortcut_picture(&app.target, &app.icon).map(Rc::new);
+                    }
+                    Self::file_sprite(&app.target)
+                        .filter(Self::usable)
+                        .or_else(|| {
+                            let link = files::shortcut::program(&app.target)?;
+                            Self::shortcut_picture(&app.target, &link.exe.to_string_lossy())
+                        })
+                        .map(Rc::new)
+                });
+            if p.is_some() || !shortcut {
+                self.0.insert(cache_key.clone(), p.clone());
+            }
             p
         }
     }

@@ -49,6 +49,7 @@ impl Desk {
                     self.toggle_search()
                 }
             }
+            QUICK_DONE if bar => self.quick_reply(),
             FILES_DONE if bar => self.files_done(),
             LIST_DONE if bar => self.listing_done(),
             TRAY_DONE if !bar => self.tray_reply(),
@@ -78,6 +79,7 @@ impl Desk {
                 }
             }
             TRAY => match l as u32 & 0xffff {
+                windows_sys::Win32::UI::Shell::NIN_BALLOONUSERCLICK => self.click(ShowUpdates, 0),
                 WM_LBUTTONUP => self.show(Settings),
                 WM_RBUTTONUP => self.context(Blank, h),
                 _ => {}
@@ -98,6 +100,8 @@ impl Desk {
                     self.refresh();
                     self.redraw();
                 }
+                VK_ESCAPE if self.page == Quick => self.pick_app(quick::Op::Back),
+                VK_RETURN if self.page == Quick => self.pick_app(quick::Op::Apply),
                 VK_ESCAPE if self.page == Center => self.control_back(),
                 VK_ESCAPE if self.page == FontList => self.show(Settings),
                 VK_ESCAPE => self.show(Closed),
@@ -122,7 +126,7 @@ impl Desk {
                 VK_BACK if !self.path.is_empty() => self.click(Back, 0),
                 _ => return false,
             },
-            WM_CHAR if self.page == Launcher => self.query_char(w),
+            WM_CHAR if matches!(self.page, Launcher | Quick) => self.query_char(w),
             _ => return self.pointer_event(msg, bar),
         }
         true

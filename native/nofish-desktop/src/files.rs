@@ -3,7 +3,7 @@ use super::*;
 use std::path::Path;
 use windows::Win32::{System::Com::*, UI::Shell::*};
 use windows::core::PCWSTR;
-mod shortcut;
+pub(crate) mod shortcut;
 
 #[derive(Default)]
 pub(super) struct Panel {

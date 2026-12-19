@@ -152,7 +152,14 @@ fn clean_profile_is_usable_and_keeps_changes() {
     }
     let mut d = data::Data::load(root.clone()).unwrap();
     assert_eq!(d.folders().len(), 4);
-    assert!((0..4).all(|i| d.folder(i).is_empty()));
+    assert_eq!(
+        d.folder(0)
+            .iter()
+            .map(|a| a.title.as_str())
+            .collect::<Vec<_>>(),
+        ["此电脑", "回收站", "控制面板"]
+    );
+    assert!((1..4).all(|i| d.folder(i).is_empty()));
     assert!(d.launcher().is_empty() && d.pinned().is_empty());
     assert_eq!(d.dock()["disableTaskbar"], false);
     assert_eq!(d.settings["launcher"]["useLauncherForWindowsKey"], false);

@@ -119,44 +119,8 @@ unsafe fn owners() -> HashMap<String, Vec<HWND>> {
     out
 }
 
-struct Key(HKEY);
-impl Drop for Key {
-    fn drop(&mut self) {
-        unsafe {
-            RegCloseKey(self.0);
-        }
-    }
-}
+use crate::registry::Key;
 impl Key {
-    unsafe fn open(parent: HKEY, name: &[u16]) -> Option<Self> {
-        let mut h = null_mut();
-        (RegOpenKeyExW(parent, name.as_ptr(), 0, KEY_READ, &mut h) == 0).then(|| Self(h))
-    }
-    unsafe fn read<T>(&self, key: &str, kind: u32, buf: &mut [T]) -> Option<usize> {
-        let mut n = std::mem::size_of_val(buf) as u32;
-        (RegGetValueW(
-            self.0,
-            null(),
-            wide(key).as_ptr(),
-            kind,
-            null_mut(),
-            buf.as_mut_ptr().cast(),
-            &mut n,
-        ) == 0)
-            .then_some(n as usize)
-    }
-    unsafe fn string(&self, key: &str) -> String {
-        let mut buf = [0u16; 1024];
-        self.read(key, RRF_RT_REG_SZ, &mut buf)
-            .map(|_| text(&buf))
-            .unwrap_or_default()
-    }
-    unsafe fn number(&self, key: &str) -> Option<u32> {
-        let mut buf = [0u32];
-        self.read(key, RRF_RT_REG_DWORD, &mut buf)
-            .filter(|&n| n == 4)
-            .map(|_| buf[0])
-    }
     unsafe fn picture(&self, exe: &str) -> Vec<u8> {
         if exe == "nofish.exe" {
             return BRAND.to_vec();
@@ -235,25 +199,7 @@ fn inventory(wechat_only: bool) -> Vec<TrayItem> {
         let owners = owners();
         let mut seen = HashSet::new();
         let mut out = vec![];
-        for i in 0..2048 {
-            let mut child = [0u16; 256];
-            let mut n = 256;
-            if RegEnumKeyExW(
-                root.0,
-                i,
-                child.as_mut_ptr(),
-                &mut n,
-                null(),
-                null_mut(),
-                null_mut(),
-                null_mut(),
-            ) != 0
-            {
-                break;
-            }
-            let Some(key) = Key::open(root.0, &child) else {
-                continue;
-            };
+        for (child, key) in root.children() {
             if !wechat_only && key.number("IsPromoted") == Some(1) {
                 continue;
             }

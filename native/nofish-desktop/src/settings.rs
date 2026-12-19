@@ -154,6 +154,7 @@ pub enum Op {
     ResetIsland,
     HideSettings,
     Privacy,
+    Update(update::Action),
     WindowStyle(window_motion::Style),
     PreviewWindow,
     WakeKey,

@@ -91,6 +91,7 @@ impl Desk {
                 self.control_reply();
             }
             WM_RBUTTONUP if self.item_drag.is_some() => self.cancel_item_drag(),
+            WM_RBUTTONUP if !bar && self.page == Quick => {}
             WM_RBUTTONUP => self.context(self.hit(bar, l).0, h),
             WM_DROPFILES => self.drop_files(bar, w),
             _ => return false,
@@ -222,7 +223,7 @@ impl Desk {
             return;
         }
         if !bar
-            && (matches!(self.page, Settings | FontList) || self.dirs())
+            && (matches!(self.page, Settings | FontList | Quick) || self.dirs())
             && self.pressed == Blank
         {
             self.options.grab = Some((l as i16 as i32, (l >> 16) as i16 as i32));

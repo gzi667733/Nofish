@@ -91,6 +91,9 @@ impl Desk {
             // Drop the on-demand full-disk session, not the small application catalog.
             self.search.close_session();
         }
+        if self.page == Quick && page != Quick {
+            self.picker.close()
+        }
         self.page = page;
         self.controls_select(page);
         self.tray_menu = false;
@@ -111,6 +114,9 @@ impl Desk {
     }
     pub(crate) fn query_char(&mut self, w: usize) {
         if self.cursor.edit(&mut self.query, w, usize::MAX, 240) {
+            if self.page == Quick {
+                return self.filter_quick();
+            }
             self.index = 0;
             self.refresh();
             self.redraw();

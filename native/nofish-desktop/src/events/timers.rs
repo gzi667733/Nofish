@@ -68,7 +68,12 @@ impl Desk {
                 }
             }
             outside::FALLBACK if h == self.pop => self.outside_click(msg),
-            DISMISS_TIMER if matches!(self.page, Launcher | Folder(_) | Settings | FontList) => {
+            DISMISS_TIMER
+                if matches!(
+                    self.page,
+                    Launcher | Folder(_) | Settings | FontList | Quick
+                ) =>
+            {
                 // Grids handle launch and outside clicks explicitly. A focus change
                 // alone (e.g. a file picker) must not dismiss them.
                 KillTimer(h, DISMISS_TIMER);
@@ -102,6 +107,7 @@ impl Desk {
                 // Recover even if PostMessage was lost or dispatched in a nested shell dialog.
                 self.files_done();
                 self.listing_done();
+                self.quick_reply();
                 self.tray_reply();
                 self.search_reply();
                 self.check_taskbar();

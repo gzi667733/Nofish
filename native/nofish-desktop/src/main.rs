@@ -57,6 +57,7 @@ mod index_service;
 mod launcher_search;
 use background::Request;
 mod files;
+mod https;
 mod input;
 mod island;
 mod launch;
@@ -64,6 +65,8 @@ mod motion;
 mod outside;
 #[cfg(feature = "dev-preview")]
 mod preview;
+mod quick;
+mod registry;
 mod running;
 mod scroll;
 mod settings;
@@ -71,6 +74,7 @@ mod sound;
 mod sprite;
 #[cfg(test)]
 mod tests;
+mod update;
 mod view;
 mod volume;
 mod wallpaper;
@@ -88,6 +92,7 @@ enum Page {
     Tray,
     Settings,
     FontList,
+    Quick,
 }
 use Page::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,6 +106,7 @@ enum Action {
     Item(usize),
     TrayApp(usize),
     RetryTray,
+    ShowUpdates,
     Prev,
     Next,
     Power,
@@ -112,6 +118,7 @@ enum Action {
     Mute,
     Perf,
     Add,
+    PickApp(quick::Op),
     Back,
     Search,
     FullSearch,
@@ -154,6 +161,8 @@ struct Desk {
     window_fade: Option<window_motion::Transition>,
     bar_scale: f64,
     controls: controls::Controls,
+    picker: quick::Picker,
+    updates: update::Updater,
     options: settings::Options,
     page: Page,
     files: files::Panel,
@@ -211,6 +220,7 @@ const DISMISS_TIMER: usize = 11;
 const SHELL_RESTART: u32 = SHOW + 19;
 const CAPTURE_LOST: u32 = SHOW + 20;
 const MENU_CLOSED: u32 = SHOW + 21;
+const QUICK_DONE: u32 = SHOW + 22;
 fn handle(class: &str) -> HWND {
     unsafe { FindWindowW(wide(class).as_ptr(), null()) }
 }
@@ -333,6 +343,8 @@ impl Desk {
             window_fade: None,
             bar_scale: 1.,
             controls: controls::Controls::default(),
+            picker: quick::Picker::default(),
+            updates: update::Updater::default(),
             options: settings::Options::default(),
             page: Closed,
             outside: Default::default(),
@@ -445,6 +457,7 @@ impl Desk {
         if !self.isolated {
             game::desktop_ready();
         }
+        self.updates.load(&self.data.root);
         self.island_tick();
         while self.next_message(&mut msg) {
             // All four windows receive display broadcasts. Merge the burst.
@@ -481,6 +494,9 @@ impl Desk {
                     && (msg.message == SHELL_RESTART
                         || (msg.message == WM_TIMER && msg.wParam == STATUS_TIMER))
                 {
+                    if msg.message == WM_TIMER && self.update_tick() {
+                        break;
+                    }
                     explorer.sync(self, icon, msg.message == SHELL_RESTART);
                     if shell == 0 && self.shell_listening() {
                         shell = RegisterWindowMessageW(wide("SHELLHOOK").as_ptr());
@@ -549,6 +565,9 @@ fn start() -> std::io::Result<()> {
         return Desk::new(Data::load(data_dir()?)?, true).preview(dir);
     }
     let isolated = cfg!(feature = "dev-preview") && flag("--isolated");
+    if let Some(pid) = option("--after-update") {
+        update::wait_for_exit(pid.to_string_lossy().parse().unwrap_or_default())?;
+    }
     let existing = handle(BAR);
     if !existing.is_null() && flag("--autostart") {
         return Ok(());

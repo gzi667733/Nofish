@@ -19,7 +19,40 @@ pub fn text(v: &Value) -> &str {
 pub fn number(v: &Value, d: f64) -> f64 {
     v.as_f64().unwrap_or(d)
 }
+const SYSTEM_ITEMS: [(&str, &str); 3] = [
+    ("此电脑", "shell:MyComputerFolder"),
+    ("回收站", "shell:RecycleBinFolder"),
+    ("控制面板", "shell:ControlPanelFolder"),
+];
+pub(crate) fn seed_computer(f: &mut Value) {
+    if f["style"] != "Computer" || f["systemItemsInitialized"] == true {
+        return;
+    }
+    if f["items"].is_null() {
+        f["items"] = json!([])
+    }
+    let Some(items) = f["items"].as_array_mut() else {
+        return;
+    };
+    for (name, target) in SYSTEM_ITEMS {
+        if !items.iter().any(|item| {
+            let source = text(&item["source"]);
+            source.eq_ignore_ascii_case(target)
+                || Path::new(source).file_stem().and_then(OsStr::to_str) == Some(name)
+                || (name == "控制面板" && source.to_ascii_lowercase().ends_with("\\control.exe"))
+        }) {
+            items.push(json!({"source":target}));
+        }
+    }
+    f["systemItemsInitialized"] = json!(true);
+}
 pub fn display(s: &str) -> String {
+    if let Some((title, _)) = SYSTEM_ITEMS
+        .iter()
+        .find(|(_, target)| s.eq_ignore_ascii_case(target))
+    {
+        return (*title).to_owned();
+    }
     let p = Path::new(s);
     let label = if p.is_dir() {
         p.file_name()
@@ -346,7 +379,23 @@ pub fn atomic_write(
 impl Data {
     pub fn load(root: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&root)?;
-        let settings = recover(&root, "settings.json", None)?;
+        let mut settings = recover(&root, "settings.json", None)?;
+        if let Some(folders) = settings["dock"]
+            .get_mut("folders")
+            .and_then(Value::as_array_mut)
+        {
+            let mut changed = false;
+            for f in folders {
+                if f["style"] == "Computer" && f["systemItemsInitialized"] != true {
+                    seed_computer(f);
+                    changed = true;
+                }
+            }
+            if changed {
+                save(&root, "settings.json", &settings)?;
+                mirror(&root, "settings.json", &settings);
+            }
+        }
         let apps = recover(&root, "apps.json", None)?;
         let layout = recover(&root, "launcher-layout.json", None)?;
         let pins = recover(&root, "dock-layout.json", None)?;

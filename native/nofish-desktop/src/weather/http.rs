@@ -5,19 +5,7 @@ use windows_sys::Win32::Networking::WinHttp::*;
 static RETRY_AT: AtomicI64 = AtomicI64::new(0);
 const MAX_BODY: usize = 512 * 1024;
 
-struct Http(*mut c_void);
-impl Http {
-    fn open(ptr: *mut c_void) -> Option<Self> {
-        if ptr.is_null() { None } else { Some(Self(ptr)) }
-    }
-}
-impl Drop for Http {
-    fn drop(&mut self) {
-        unsafe {
-            WinHttpCloseHandle(self.0);
-        }
-    }
-}
+use crate::https::Http;
 fn http_date(req: &Http, header: u32) -> Option<i64> {
     let mut t = SYSTEMTIME::default();
     let mut len = size_of::<SYSTEMTIME>() as u32;
@@ -52,51 +40,8 @@ pub(super) fn download(path: &str, modified: &str) -> Option<Response> {
     let host = "api.met.no";
     let contact = option_env!("NOFISH_WEATHER_CONTACT").unwrap_or("Windows desktop weather");
     let agent = wide(format!("Nofish/{} ({contact})", env!("CARGO_PKG_VERSION")));
-    unsafe {
-        // 遵循 Windows 当前用户的代理设置。
-        let mut config = WINHTTP_CURRENT_USER_IE_PROXY_CONFIG::default();
-        let explicit =
-            WinHttpGetIEProxyConfigForCurrentUser(&mut config) != 0 && !config.lpszProxy.is_null();
-        let session = if explicit {
-            WinHttpOpen(
-                agent.as_ptr(),
-                WINHTTP_ACCESS_TYPE_NAMED_PROXY,
-                config.lpszProxy,
-                config.lpszProxyBypass,
-                0,
-            )
-        } else {
-            WinHttpOpen(
-                agent.as_ptr(),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                null(),
-                null(),
-                0,
-            )
-        };
-        for field in [
-            config.lpszProxy,
-            config.lpszProxyBypass,
-            config.lpszAutoConfigUrl,
-        ] {
-            if !field.is_null() {
-                GlobalFree(field.cast());
-            }
-        }
-        let session = Http::open(session)?;
-        WinHttpSetTimeouts(session.0, 4000, 5000, 5000, 9000);
-        let conn = Http::open(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
-        let req = Http::open(WinHttpOpenRequest(
-            conn.0,
-            wide("GET").as_ptr(),
-            wide(path).as_ptr(),
-            null(),
-            null(),
-            null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        send(&req, modified)
-    }
+    let (req, _conn, _session) = crate::https::get(host, path, &agent)?;
+    send(&req, modified)
 }
 
 fn header(req: &Http, field: u32) -> Option<String> {

@@ -85,7 +85,7 @@ impl Desk {
             }
         } else if self.dirs() {
             self.files.center
-        } else if matches!(self.page, Settings | FontList) {
+        } else if matches!(self.page, Settings | FontList | Quick) {
             self.options.center
         } else {
             None

@@ -50,11 +50,16 @@ fn plain_target(target: &str, args: &str) -> Option<PathBuf> {
         if buf[0] != 0 {
             return None;
         }
+        link_path(&link, &mut buf)
+    }
+}
+pub(crate) fn link_path(link: &IShellLinkW, buf: &mut [u16]) -> Option<PathBuf> {
+    unsafe {
         let pidl = link.GetIDList().ok()?;
         if pidl.is_null() {
             return None;
         }
-        let ok = SHGetPathFromIDListEx(pidl, &mut buf, GPFIDL_DEFAULT);
+        let ok = SHGetPathFromIDListEx(pidl, buf, GPFIDL_DEFAULT);
         CoTaskMemFree(Some(pidl.cast()));
         if !ok.as_bool() {
             return None;

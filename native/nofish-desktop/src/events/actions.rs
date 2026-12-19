@@ -215,9 +215,16 @@ impl Desk {
             Blank
                 if matches!(
                     self.page,
-                    Launcher | Folder(_) | Settings | FontList | Center
+                    Launcher | Folder(_) | Settings | FontList | Center | Quick
                 ) => {}
             Blank => self.show(Closed),
+            PickApp(op) => self.pick_app(op),
+            Clear if self.page == Quick => {
+                self.query.clear();
+                self.cursor.0 = None;
+                self.filter_quick()
+            }
+            Prev | Next if self.page == Quick => self.quick_page(act == Next),
             Pref(op) => self.pref(op),
             Go(p) => self.show(if self.page == p { Closed } else { p }),
             Item(_) | Pin(_) => {
@@ -234,6 +241,10 @@ impl Desk {
                 }
             }
             TrayApp(i) => self.invoke_tray(i, false),
+            ShowUpdates => {
+                self.options.tab = settings::ABOUT;
+                self.show(Settings);
+            }
             RetryTray => {
                 self.reload_tray();
                 self.redraw();

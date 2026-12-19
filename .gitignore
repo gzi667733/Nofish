@@ -4,6 +4,7 @@ dist/
 /media/
 target/
 Data/
+Shortcuts/
 
 # Local tools and reports
 .vscode/

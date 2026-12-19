@@ -3,6 +3,59 @@ use super::*;
 use std::fs::File;
 use windows::core::{Interface, Result};
 
+/// 仅读取链接元数据；保留原链接作为启动入口，避免丢失工作目录和必要参数。
+pub(crate) struct ProgramLink {
+    pub exe: PathBuf,
+    pub icon: Option<(String, i32)>,
+    pub arguments: String,
+}
+pub(crate) fn program(path: &str) -> Option<ProgramLink> {
+    fn read(buf: &[u16]) -> String {
+        String::from_utf16_lossy(&buf[..buf.iter().position(|v| *v == 0).unwrap_or(buf.len())])
+    }
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let file: IPersistFile = link.cast().ok()?;
+        file.Load(PCWSTR(wide(path).as_ptr()), STGM_READ).ok()?;
+        let mut buf = vec![0u16; 32768];
+        let exe = crate::launch::link_path(&link, &mut buf)?;
+        if !exe.is_absolute()
+            || !exe
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+        {
+            return None;
+        }
+        buf[0] = 0;
+        link.GetArguments(&mut buf).ok()?;
+        let arguments = read(&buf);
+        let mut idx = 0;
+        buf[0] = 0;
+        let icon = if link.GetIconLocation(&mut buf, &mut idx).is_ok() && buf[0] != 0 {
+            Some((read(&buf), idx))
+        } else {
+            None
+        };
+        Some(ProgramLink {
+            exe,
+            arguments,
+            icon,
+        })
+    }
+}
+
+pub(crate) fn desktop_folders() -> Vec<PathBuf> {
+    [&FOLDERID_Desktop, &FOLDERID_PublicDesktop]
+        .into_iter()
+        .filter_map(|id| unsafe {
+            let raw = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+            let folder = raw.to_string();
+            CoTaskMemFree(Some(raw.0.cast()));
+            Some(PathBuf::from(folder.ok()?))
+        })
+        .collect()
+}
+
 pub(super) fn desktop(app: &App) -> Result<()> {
     unsafe {
         let raw = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
@@ -47,7 +100,7 @@ fn name(app: &App) -> String {
     }
 }
 
-fn create(app: &App, folder: &Path) -> Result<PathBuf> {
+pub(crate) fn create(app: &App, folder: &Path) -> Result<PathBuf> {
     let path = Path::new(&app.target);
     let stem = name(app);
     let existing = path
