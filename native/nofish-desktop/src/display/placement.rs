@@ -175,6 +175,16 @@ unsafe fn fit_window(hwnd: HWND, pid: u32, monitor: HMONITOR, info: &MONITORINFO
         if out.w == outer.w && out.h == outer.h {
             flags |= SWP_NOSIZE;
         }
+        #[cfg(feature = "window-probe")]
+        diagnostics::probe::note(
+            hwnd,
+            pid,
+            "fit-window",
+            format_args!(
+                "rect={},{},{},{} flags={flags:x}",
+                out.x, out.y, out.w, out.h
+            ),
+        );
         SetWindowPos(hwnd, null_mut(), out.x, out.y, out.w, out.h, flags);
     }
 }

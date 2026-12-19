@@ -1,6 +1,6 @@
 [package]
 name = "nofish-desktop"
-version = "0.2.3"
+version = "0.2.4"
 authors = ["不吃鱼pro"]
 edition = "2024"
 publish = false
@@ -12,6 +12,8 @@ path = "src/main.rs"
 [features]
 single-exe = []
 dev-preview = []
+# 仅本机复现隐藏窗口问题时开启，正式构建不启用。
+window-probe = []
 
 [dependencies]
 windows-core="0.62.2"

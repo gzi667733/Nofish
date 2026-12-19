@@ -20,7 +20,23 @@ fn same_window(win: &Target) -> bool {
 }
 
 fn close_window(win: &Target) -> bool {
-    !same_window(win) || unsafe { PostMessageW(win.hwnd as HWND, WM_CLOSE, 0, 0) != 0 }
+    if !same_window(win) {
+        return true;
+    }
+    let h = win.hwnd as HWND;
+    diagnostics::switches::requested_close(h, win.pid);
+    let queued = unsafe { PostMessageW(h, WM_CLOSE, 0, 0) != 0 };
+    #[cfg(feature = "window-probe")]
+    diagnostics::probe::note(h, win.pid, "WM_CLOSE", format_args!("queued={queued}"));
+    diagnostics::switches::mark(
+        h,
+        if queued {
+            "wm-close-posted"
+        } else {
+            "wm-close-rejected"
+        },
+    );
+    queued
 }
 
 fn can_exit(path: &str) -> bool {
@@ -70,7 +86,24 @@ fn exit_owner(win: &Target, path: &str) -> bool {
             && QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut n) != 0
             && String::from_utf16_lossy(&buf[..n as usize]).eq_ignore_ascii_case(path)
             && same_window(win)
-            && TerminateProcess(handle, 1) != 0;
+            && {
+                #[cfg(feature = "window-probe")]
+                diagnostics::probe::note(
+                    win.hwnd as HWND,
+                    win.pid,
+                    "terminate-request",
+                    format_args!("code=1"),
+                );
+                let ended = TerminateProcess(handle, 1) != 0;
+                #[cfg(feature = "window-probe")]
+                diagnostics::probe::note(
+                    win.hwnd as HWND,
+                    win.pid,
+                    "terminate-result",
+                    format_args!("ok={ended}"),
+                );
+                ended
+            };
         CloseHandle(handle);
         ok
     }

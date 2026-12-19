@@ -1,6 +1,7 @@
 //! Switchable desktop windows, grouped for the bottom bar and individual for cards.
 pub(super) mod cards;
 mod close;
+mod hidden;
 pub(super) mod visibility;
 use super::*;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -20,6 +21,7 @@ struct Group {
 pub(super) struct Tasks {
     groups: Vec<Group>,
     foreground: usize,
+    hidden: hidden::Tracker,
 }
 
 pub(super) const STEP: i32 = 42;
@@ -69,15 +71,19 @@ impl Tasks {
             })
     }
 
+    pub(crate) fn shell_restarted(&mut self) {
+        self.hidden = Default::default();
+    }
     pub fn focus_changed(&self) -> bool {
         self.foreground != unsafe { GetForegroundWindow() as usize }
     }
     pub fn refresh(&mut self) -> bool {
         let previous = self.foreground;
         // 枚举失败时保留上次完整的任务列表。
-        let Some(targets) = visibility::collect(&self.groups) else {
+        let Some(mut targets) = visibility::collect(&self.groups) else {
             return false;
         };
+        self.hidden.filter(&mut targets);
         self.foreground = unsafe { GetForegroundWindow() as usize };
         // Reuse process paths and keep slots stable across foreground/Z-order changes.
         let mut groups = std::mem::take(&mut self.groups);
@@ -126,6 +132,22 @@ impl Tasks {
                     .get(&(win.pid, win.hwnd))
                     .map_or(usize::MAX, |(_, i)| *i)
             });
+        }
+        if changed {
+            diagnostics::switches::track(groups.iter().flat_map(|g| {
+                let probe = !launch::PYCHARM_FIX
+                    && launch::pycharm_exe(std::path::Path::new(&g.app.target));
+                #[cfg(feature = "window-probe")]
+                let typora =
+                    diagnostics::probe::typora::matches(std::path::Path::new(&g.app.target));
+                g.windows.iter().map(move |w| {
+                    #[cfg(feature = "window-probe")]
+                    let probe = probe
+                        || (typora
+                            && diagnostics::probe::typora::observe(w.hwnd as HWND, w.pid, true));
+                    (w.hwnd, w.pid, probe)
+                })
+            }));
         }
         self.groups = groups;
         changed
@@ -198,13 +220,19 @@ impl Tasks {
                 return None;
             }
             if IsWindowVisible(h) == 0 {
-                visibility::restore_hidden(h, pid);
+                // 点击之后才隐藏的窗口尚未核验托盘归属，不能直接强制显示。
+                if win.hidden_minimized {
+                    diagnostics::switches::mark(h, "manual-restore");
+                    visibility::restore_hidden(h, pid);
+                } else {
+                    diagnostics::switches::mark(h, "hidden-after-click");
+                }
                 return None;
             }
             let iconic = IsIconic(h) != 0;
             let minimize = h == foreground && !iconic;
             // Console 与左侧卡片共用此入口。还原时立即交给原窗口，避免先播缩略图再改真实窗口。
-            if (iconic || minimize) && launch::pycharm_frame(h, pid) {
+            if launch::PYCHARM_FIX && (iconic || minimize) && launch::pycharm_frame(h, pid) {
                 let queued = launch::switch_pycharm(h, minimize);
                 diagnostics::switches::mark(
                     h,
@@ -236,6 +264,10 @@ impl Tasks {
     pub(super) fn apply(h: HWND, minimize: bool) {
         diagnostics::switches::mark(h, "direct");
         unsafe {
+            if IsWindowVisible(h) == 0 {
+                diagnostics::switches::mark(h, "direct-skip-hidden");
+                return;
+            }
             if minimize || IsIconic(h) != 0 {
                 let (show, command) = if minimize {
                     (SW_MINIMIZE, SC_MINIMIZE)
@@ -244,7 +276,17 @@ impl Tasks {
                 };
                 if ShowWindowAsync(h, show) == 0 {
                     // Preserve the fallback for apps running at higher integrity.
-                    PostMessageW(h, WM_SYSCOMMAND, command as WPARAM, 0);
+                    let sent = PostMessageW(h, WM_SYSCOMMAND, command as WPARAM, 0);
+                    diagnostics::switches::mark(
+                        h,
+                        if sent != 0 {
+                            "direct-posted"
+                        } else {
+                            "direct-rejected"
+                        },
+                    );
+                } else {
+                    diagnostics::switches::mark(h, "direct-queued");
                 }
             }
             if !minimize && SetForegroundWindow(h) == 0 {
@@ -267,7 +309,18 @@ impl Desk {
     }
 
     fn switch_window(&mut self, win: &Target, foreground: HWND, source: &'static str) {
-        diagnostics::switches::begin(win.hwnd as HWND, win.pid, source, foreground);
+        let h = win.hwnd as HWND;
+        diagnostics::switches::begin(h, win.pid, source, foreground);
+        self.console.tasks.hidden.switching(win);
+        // 在窗口刚刚收进托盘而任务列表尚未刷新时，不要强行显示应用的外框。
+        if unsafe { IsWindowVisible(h) == 0 && IsIconic(h) != 0 }
+            && self.console.tasks.hidden.defer_click(win)
+        {
+            diagnostics::switches::mark(h, "wait-tray-check");
+            self.window_fade = None;
+            self.tray_checked();
+            return;
+        }
         // Console and side cards share the same window transition.
         let effect = self.window_effect();
         // Start the visual transition alongside the restoring window.
@@ -490,6 +543,7 @@ fn taskbar_tracks_live_background_window() {
                 }],
             }],
             foreground: 0,
+            hidden: Default::default(),
         };
         let check = |tasks: &Tasks| tasks.covering_windows(work).any(|(id, _)| id == h as usize);
         assert!(!check(&tasks));
@@ -578,6 +632,7 @@ pub(super) fn check_switch_window(d: &mut Desk) {
                 }],
             }],
             foreground: 0,
+            hidden: Default::default(),
         };
         d.redraw_bar();
         window_motion::check(d, h);

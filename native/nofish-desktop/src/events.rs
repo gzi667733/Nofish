@@ -49,6 +49,7 @@ impl Desk {
                     self.toggle_search()
                 }
             }
+            TRAY_CHECKED if bar => self.tray_checked(),
             QUICK_DONE if bar => self.quick_reply(),
             FILES_DONE if bar => self.files_done(),
             LIST_DONE if bar => self.listing_done(),

@@ -17,25 +17,39 @@ thread_local! {
 
 // Out-of-context events run on the registering thread. Never enumerate windows
 // inside this callback. Coalesce the geometry burst during maximize/restore.
-unsafe extern "system" fn changed(
+pub(super) unsafe extern "system" fn changed(
     _: HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
     object: i32,
     child: i32,
-    _: u32,
-    _: u32,
+    thread: u32,
+    time: u32,
 ) {
     if object == OBJID_WINDOW && child == 0 && !hwnd.is_null() {
-        match event {
-            EVENT_SYSTEM_MINIMIZESTART => diagnostics::switches::mark(hwnd, "win-min-start"),
-            EVENT_SYSTEM_MINIMIZEEND => diagnostics::switches::mark(hwnd, "win-min-end"),
-            EVENT_SYSTEM_FOREGROUND => diagnostics::switches::mark(hwnd, "win-front"),
-            EVENT_OBJECT_HIDE => diagnostics::switches::mark(hwnd, "win-hide"),
-            _ => {}
+        #[cfg(feature = "window-probe")]
+        if event == EVENT_OBJECT_DESTROY {
+            diagnostics::probe::win_event(hwnd, "win-destroy", thread, time);
+            return;
+        }
+        let stage = match event {
+            EVENT_SYSTEM_MINIMIZESTART => Some("win-min-start"),
+            EVENT_SYSTEM_MINIMIZEEND => Some("win-min-end"),
+            EVENT_SYSTEM_FOREGROUND => Some("win-front"),
+            EVENT_OBJECT_HIDE => Some("win-hide"),
+            EVENT_OBJECT_SHOW => Some("win-show"),
+            _ => None,
+        };
+        if let Some(stage) = stage {
+            #[cfg(feature = "window-probe")]
+            diagnostics::probe::win_event(hwnd, stage, thread, time);
+            diagnostics::switches::win_event(hwnd, stage, thread, time)
         }
     }
-    if event == EVENT_OBJECT_HIDE {
+    if matches!(
+        event,
+        EVENT_OBJECT_HIDE | EVENT_OBJECT_SHOW | EVENT_OBJECT_DESTROY
+    ) {
         return;
     }
     if event == EVENT_OBJECT_LOCATIONCHANGE
@@ -60,12 +74,17 @@ pub(super) struct WindowEvents {
 }
 impl WindowEvents {
     pub fn start(bar: HWND) -> Self {
+        let first_object = if cfg!(feature = "window-probe") {
+            EVENT_OBJECT_DESTROY
+        } else {
+            EVENT_OBJECT_SHOW
+        };
         let ranges = [
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
             (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
             (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
-            (EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE),
+            (first_object, EVENT_OBJECT_HIDE),
         ];
         BAR_WINDOW.set(bar);
         let mut hooks = Vec::new();
@@ -83,7 +102,7 @@ impl WindowEvents {
                 );
                 if !hook.is_null() {
                     hooks.push(hook);
-                } else if first != EVENT_OBJECT_HIDE {
+                } else if first != first_object {
                     // 隐藏事件只补充诊断时间线，监听失败不影响全屏检查频率。
                     layout_ready = false;
                 }

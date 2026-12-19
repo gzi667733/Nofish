@@ -221,6 +221,7 @@ const SHELL_RESTART: u32 = SHOW + 19;
 const CAPTURE_LOST: u32 = SHOW + 20;
 const MENU_CLOSED: u32 = SHOW + 21;
 const QUICK_DONE: u32 = SHOW + 22;
+const TRAY_CHECKED: u32 = SHOW + 23;
 fn handle(class: &str) -> HWND {
     unsafe { FindWindowW(wide(class).as_ptr(), null()) }
 }
@@ -265,6 +266,44 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     }
     DefWindowProcW(h, m, w, l)
 }
+
+// Console 使用弹出窗口，启动时的显示指令可能留到首次跨进程还原。
+// 在本进程的普通顶层窗口上处理它。窗口始终隐藏，不参与任务栏或焦点切换。
+unsafe fn consume_startup_show() {
+    use windows_sys::Win32::System::Threading::{
+        GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW,
+    };
+
+    let mut startup = STARTUPINFOW::default();
+    GetStartupInfoW(&mut startup);
+    if startup.dwFlags & STARTF_USESHOWWINDOW == 0 || startup.wShowWindow == SW_SHOWNORMAL as u16 {
+        return;
+    }
+
+    let h = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        windows_sys::core::w!("STATIC"),
+        null(),
+        WS_OVERLAPPED,
+        0,
+        0,
+        0,
+        0,
+        null_mut(),
+        null_mut(),
+        GetModuleHandleW(null()),
+        null(),
+    );
+    if h.is_null() {
+        diagnostics::event("startup-show-window-error", GetLastError() as u64);
+        return;
+    }
+    ShowWindow(h, SW_HIDE);
+    DestroyWindow(h);
+    #[cfg(feature = "window-probe")]
+    diagnostics::event("startup-show-consumed", u64::from(startup.wShowWindow));
+}
+
 unsafe fn window(class: &str) -> std::io::Result<HWND> {
     let name = wide(class);
     let instance = GetModuleHandleW(null());
@@ -418,6 +457,7 @@ impl Desk {
         self.last += 1;
     }
     unsafe fn run(&mut self, open_settings: bool) -> std::io::Result<()> {
+        consume_startup_show();
         self.main = window(BAR)?;
         let watcher = (!self.isolated).then(|| diagnostics::Watch::start(self.main));
         self.side = window(CARDS)?;
@@ -494,8 +534,13 @@ impl Desk {
                     && (msg.message == SHELL_RESTART
                         || (msg.message == WM_TIMER && msg.wParam == STATUS_TIMER))
                 {
+                    #[cfg(feature = "window-probe")]
+                    diagnostics::probe::typora::poll();
                     if msg.message == WM_TIMER && self.update_tick() {
                         break;
+                    }
+                    if msg.message == SHELL_RESTART {
+                        self.console.tasks.shell_restarted();
                     }
                     explorer.sync(self, icon, msg.message == SHELL_RESTART);
                     if shell == 0 && self.shell_listening() {
@@ -609,6 +654,11 @@ fn start() -> std::io::Result<()> {
     let data = data_dir()?;
     if !isolated {
         diagnostics::init(&data);
+        #[cfg(feature = "window-probe")]
+        {
+            diagnostics::event("window-probe-start", 2);
+            diagnostics::probe::note(null_mut(), 0, "probe-start", format_args!("version=2"));
+        }
     }
     let mut d = Desk::new(Data::load(data)?, isolated);
     unsafe { d.run(flag("--show-settings")) }

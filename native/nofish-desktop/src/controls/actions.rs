@@ -2,10 +2,7 @@ use super::*;
 impl Desk {
     fn control_tab(&mut self, tab: Tab) {
         let s = &mut self.controls;
-        // Returning from a scan should never queue the home page behind it.
-        if s.tab == Wifi && s.busy && !s.changing {
-            s.worker = Worker::start(self.main);
-        }
+        s.leave_scan(self.main);
         s.tab = tab;
         s.snap = Snapshot::default();
         s.reset_input();
@@ -56,9 +53,6 @@ impl Desk {
         let s = &mut self.controls;
         if (s.changing && !matches!(op, Open(_))) || ((s.edit.is_some() || s.busy) && op == Refresh)
         {
-            return;
-        }
-        if s.tab == Wifi && s.busy && matches!(op, Pick(_)) {
             return;
         }
         s.notice = "";
@@ -163,6 +157,7 @@ impl Desk {
             }
             AppLevel(_) => return,
         };
+        s.leave_scan(self.main);
         s.request(Some(job));
         self.redraw();
     }

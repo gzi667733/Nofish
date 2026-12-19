@@ -168,6 +168,83 @@ fn label(exe: &str, tip: &str, id: Id) -> String {
     }
 }
 
+// 仅在出现新的隐藏最小化窗口时，由后台线程核验托盘归属。
+// 同名程序、注册表历史或无 PID 的 GUID 本身都不足以确认归属。
+pub(crate) fn live_owners(wanted: &HashSet<u32>) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    let candidates: HashMap<_, _> = wanted
+        .iter()
+        .filter_map(|&pid| {
+            let path = sound::process_path(pid)?;
+            let name = std::path::Path::new(&path)
+                .file_name()?
+                .to_str()?
+                .to_lowercase();
+            Some((pid, (name, path)))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return found;
+    }
+    unsafe {
+        let Some(root) = Key::open(
+            HKEY_CURRENT_USER,
+            &wide(r"Control Panel\NotifyIconSettings"),
+        ) else {
+            return found;
+        };
+        let windows = owners();
+        for (_, entry) in root.children() {
+            let registered = entry.string("ExecutablePath");
+            let name = registered.rsplit('\\').next().unwrap_or("").to_lowercase();
+            let Some(handles) = windows.get(&name) else {
+                continue;
+            };
+            for (&pid, (exe, path)) in &candidates {
+                if *exe != name || found.contains(&pid) {
+                    continue;
+                }
+                if let Some(g) = guid(&entry.string("IconGuid")) {
+                    // GUID 不携带窗口句柄，仅当路径一致且没有同名进程歧义时采用。
+                    if path.eq_ignore_ascii_case(&registered)
+                        && !handles.is_empty()
+                        && handles.iter().all(|&h| {
+                            let mut owner = 0;
+                            GetWindowThreadProcessId(h, &mut owner);
+                            owner == pid
+                        })
+                        && Id::Guid(g).live()
+                    {
+                        found.insert(pid);
+                    }
+                } else if let Some(uid) = entry.number("UID") {
+                    for &h in handles {
+                        let id = Id::Window(h as usize, uid);
+                        if id.pid() == Some(pid) && id.live() && id.pid() == Some(pid) {
+                            found.insert(pid);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "仅检查指定进程的实时托盘归属，不唤醒软件"]
+fn live_owner_probe() {
+    let pid = std::env::var("NOFISH_TEST_PID")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    let found = live_owners(&HashSet::from([pid]));
+    println!("pid={pid} live-tray={}", found.contains(&pid));
+    assert!(found.contains(&pid));
+}
+
 pub(super) fn items() -> Vec<TrayItem> {
     inventory(false)
 }

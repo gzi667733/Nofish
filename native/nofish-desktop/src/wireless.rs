@@ -69,7 +69,14 @@ fn ssid(a: &WiFiAdapter) -> String {
         .unwrap_or_default()
         .to_string()
 }
+// 只读取 Windows 已有的报告，不触发无线扫描，也不把网络列表写入本地。
+pub fn last_report() -> Result<Vec<Network>> {
+    networks(false)
+}
 pub fn scan() -> Result<Vec<Network>> {
+    networks(true)
+}
+fn networks(refresh: bool) -> Result<Vec<Network>> {
     let mut saved = vec![];
     if let Ok(profiles) = NetworkInformation::GetConnectionProfiles() {
         for profile in profiles {
@@ -82,7 +89,9 @@ pub fn scan() -> Result<Vec<Network>> {
     }
     let mut rows: Vec<Network> = vec![];
     for a in WiFiAdapter::FindAllAdaptersAsync()?.join()? {
-        a.ScanAsync()?.join()?;
+        if refresh {
+            a.ScanAsync()?.join()?;
+        }
         let current = ssid(&a);
         for n in a.NetworkReport()?.AvailableNetworks()? {
             let name = n.Ssid()?.to_string();

@@ -64,17 +64,8 @@ impl Frame {
             icon.paint_shifted(pixels, surface, r(0, 0, 1, 1), 1., width, shift);
         }
     }
-    pub(super) fn status_width(&self) -> i32 {
-        self.cells
-            .iter()
-            .find(|c| c.action == Go(Center))
-            .map_or((10. * self.scale) as i32, |c| {
-                self.w - c.area.x + (3. * self.scale).round() as i32
-            })
-            .clamp(1, self.w)
-    }
     pub(super) fn icon_end(&self) -> i32 {
-        let limit = self.w - self.status_width();
+        let limit = self.w - self.status_width;
         self.cells
             .iter()
             .take_while(|c| motion::magnifiable(c.action) || matches!(c.action, MoreRunning(_)))
@@ -95,7 +86,7 @@ impl Frame {
         let top = source.band.as_ref().map_or(0, |b| b.top);
         let height = source.h - top;
         let end = source.icon_end();
-        let status = source.status_width();
+        let status = source.status_width;
         let draw = |dst: R, src: R| {
             if dst.w > 0 && src.w > 0 && dst.h > 0 && src.h > 0 {
                 GdiAlphaBlend(

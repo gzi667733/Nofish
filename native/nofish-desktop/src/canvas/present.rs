@@ -159,7 +159,7 @@ impl Frame {
                 if source.bar {
                     let mix = |a: i32, b: i32| a + ((b - a) as f32 * progress).round() as i32;
                     let left = mix(from.icon_end(), to.icon_end());
-                    let right = mix(from.status_width(), to.status_width());
+                    let right = mix(from.status_width, to.status_width);
                     self.blend_bar(source, area, alpha, left, right);
                     continue;
                 }

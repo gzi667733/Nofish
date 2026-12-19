@@ -139,10 +139,16 @@ fn placement(hwnd: HWND) -> Option<WINDOWPLACEMENT> {
 
 // Keep the original workspace coordinates intact. SW_RESTORE on its own
 // can restore a previously maximized app to its smaller normal rectangle.
-fn place(hwnd: HWND, minimize: bool) -> bool {
+fn place(hwnd: HWND, pid: u32, minimize: bool) -> bool {
+    #[cfg(feature = "window-probe")]
+    let call = diagnostics::probe::Call::start(hwnd, pid);
     let Some(mut p) = placement(hwnd) else {
+        #[cfg(feature = "window-probe")]
+        call.failed_read(unsafe { GetLastError() });
         return false;
     };
+    #[cfg(feature = "window-probe")]
+    let original = p;
     p.flags &= !WPF_ASYNCWINDOWPLACEMENT;
     p.showCmd = if minimize {
         if unsafe { IsZoomed(hwnd) } != 0 {
@@ -154,7 +160,19 @@ fn place(hwnd: HWND, minimize: bool) -> bool {
     } else {
         SW_SHOWNORMAL
     } as u32;
-    unsafe { SetWindowPlacement(hwnd, &p) != 0 }
+    #[cfg(feature = "window-probe")]
+    let before = {
+        call.prepare(&original, &p);
+        call.before()
+    };
+    #[cfg(feature = "window-probe")]
+    let enter = diagnostics::probe::stamp();
+    let ok = unsafe { SetWindowPlacement(hwnd, &p) != 0 };
+    let error = if ok { 0 } else { unsafe { GetLastError() } };
+    #[cfg(feature = "window-probe")]
+    call.finish(before, enter, diagnostics::probe::stamp(), ok, error);
+    diagnostics::switches::placement_result(hwnd, pid, p.showCmd, p.flags, error);
+    ok
 }
 
 // 一次只向外部程序发送一个同步布局请求，避免卡住界面线程。
@@ -219,6 +237,13 @@ pub(super) fn switch(hwnd: HWND, pid: u32, minimize: bool, fx: Option<&mut Trans
         return fx.is_some_and(|f| !f.from_minimized);
     }
     if BUSY.swap(true, Ordering::AcqRel) {
+        #[cfg(feature = "window-probe")]
+        diagnostics::probe::note(
+            hwnd,
+            pid,
+            "native-busy",
+            format_args!("minimize={minimize}"),
+        );
         running::Tasks::apply(hwnd, minimize);
         return false;
     }
@@ -238,12 +263,24 @@ pub(super) fn switch(hwnd: HWND, pid: u32, minimize: bool, fx: Option<&mut Trans
                 if covered || chrome.is_some() {
                     DwmFlush();
                 }
+                #[cfg(feature = "window-probe")]
+                diagnostics::probe::note(
+                    h,
+                    pid,
+                    "placement-request",
+                    format_args!(
+                        "minimize={minimize} covered={covered} chrome={}",
+                        chrome.is_some()
+                    ),
+                );
                 diagnostics::switches::mark(h, "placement-request");
-                let placed = place(h, minimize);
+                let placed = place(h, pid, minimize);
                 if placed {
                     diagnostics::switches::mark(h, "placement-ok");
                     if !minimize && GetForegroundWindow() != h {
-                        SetForegroundWindow(h);
+                        let _focused = SetForegroundWindow(h);
+                        #[cfg(feature = "window-probe")]
+                        diagnostics::probe::focus(h, pid, _focused != 0);
                     }
                 } else {
                     diagnostics::switches::mark(h, "placement-failed");
@@ -500,6 +537,14 @@ impl Transition {
                     // 补发还原请求后继续覆盖，避免真实窗口尚未出现就露出桌面。
                     if !recovery_sent {
                         diagnostics::switches::mark(hwnd, "handoff-hidden");
+                        // 复现时保留原始结果，等用户下一次明确点击再尝试手动找回。
+                        if !launch::PYCHARM_FIX
+                            && sound::process_path(pid)
+                                .is_some_and(|p| launch::pycharm_exe(std::path::Path::new(&p)))
+                        {
+                            diagnostics::switches::mark(hwnd, "probe-no-recovery");
+                            return false;
+                        }
                         running::visibility::restore_hidden(hwnd, pid);
                         self.phase = Phase::Handoff {
                             hwnd,
@@ -565,7 +610,8 @@ impl Transition {
                     return false;
                 }
                 if IsWindowVisible(hwnd) == 0 {
-                    running::visibility::restore_hidden(hwnd, pid);
+                    // 尚未下发还原命令，不能将应用自行隐藏认作还原失败。
+                    diagnostics::switches::mark(hwnd, "hidden-before-request");
                     return false;
                 }
                 if t < APPEAR && self.draw(t / APPEAR) {

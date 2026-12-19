@@ -31,7 +31,7 @@ fn main_frame(style: u32, ex: u32) -> bool {
 
 unsafe fn inspect(h: HWND, previous: &[Group], own_pid: u32) -> Option<Target> {
     let hidden = IsWindowVisible(h) == 0;
-    // 关闭到托盘通常只隐藏，异常的最小化窗口同时具有两个状态。
+    // 隐藏并最小化也可能是正常退到托盘。先保留候选，异步核验后再决定。
     if (hidden && IsIconic(h) == 0) || h == GetShellWindow() || h == GetDesktopWindow() {
         return None;
     }
@@ -72,9 +72,6 @@ unsafe fn inspect(h: HWND, previous: &[Group], own_pid: u32) -> Option<Target> {
     } else {
         String::from_utf16_lossy(&text[..n as usize])
     };
-    if hidden && !prior().is_some_and(|t| t.hidden_minimized) {
-        diagnostics::switches::discovered(h, pid);
-    }
     Some(Target {
         hwnd: h as usize,
         pid,
@@ -178,6 +175,11 @@ mod tests {
             restore_hidden(h, 0);
             pump();
             assert_eq!(IsWindowVisible(h), 0);
+            // 过期的可见入口不会强制恢复；仅新一轮识别后的手动点击可找回。
+            Tasks::switch(&target, null_mut(), None);
+            pump();
+            assert_eq!(IsWindowVisible(h), 0);
+            let target = inspect(h, prior, 0).unwrap();
             Tasks::switch(&target, null_mut(), None);
             pump();
             assert!(IsWindowVisible(h) != 0 && IsIconic(h) == 0);

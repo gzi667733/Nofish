@@ -150,7 +150,40 @@ impl Desk {
         }
         if status {
             let mid = h / 2;
+            // 即使关闭任务管理器点击功能，切换形态时也要保留完整的状态区。
+            c.status_width = c.width - status_x;
             let mut x = status_x + STATUS_INSET;
+            if perf {
+                // 数值位数变化时保持整组宽度和点击范围不变。
+                let digits = |n: i32| match n {
+                    ..=9 => 21,
+                    10..=99 => 30,
+                    _ => 38,
+                };
+                let cpu = digits(self.perf.0);
+                let memory = digits(self.perf.1);
+                let gap = if cpu + memory > 68 { 4 } else { 6 };
+                let mut left = x + (PERF_WIDTH - (62 + cpu + gap + memory)) / 2;
+                for (label, value, len) in
+                    [("CPU", self.perf.0, cpu), ("内存", self.perf.1, memory)]
+                {
+                    c.label(r(left, 0, 29, h), label, STATUS_FONT, WHITE, 2, true);
+                    c.label(
+                        r(left + 31, 0, len + 3, h),
+                        &percent(value),
+                        STATUS_FONT,
+                        WHITE,
+                        0,
+                        true,
+                    );
+                    left += 31 + len + gap;
+                }
+                if settings::enabled(&self.data.settings, "dock", "openTaskManagerOnClick") {
+                    a.push((r(x, 0, PERF_WIDTH, h), Perf));
+                }
+                x += PERF_WIDTH;
+            }
+            let center_x = if perf { x } else { status_x };
             c.glyph(
                 r(x + 3, 0, 23, h),
                 if self.net == 2 {
@@ -204,37 +237,7 @@ impl Desk {
                 }
                 x += 82;
             }
-            a.push((r(status_x, 0, x - status_x, h), Go(Center)));
-            if perf {
-                // Keep the hit area fixed while packing one- and two-digit values together.
-                let digits = |n: i32| match n {
-                    ..=9 => 21,
-                    10..=99 => 30,
-                    _ => 38,
-                };
-                let cpu = digits(self.perf.0);
-                let memory = digits(self.perf.1);
-                let gap = if cpu + memory > 68 { 4 } else { 6 };
-                let mut left = x + (PERF_WIDTH - (62 + cpu + gap + memory)) / 2;
-                for (label, value, len) in
-                    [("CPU", self.perf.0, cpu), ("内存", self.perf.1, memory)]
-                {
-                    c.label(r(left, 0, 29, h), label, STATUS_FONT, WHITE, 2, true);
-                    c.label(
-                        r(left + 31, 0, len + 3, h),
-                        &percent(value),
-                        STATUS_FONT,
-                        WHITE,
-                        0,
-                        true,
-                    );
-                    left += 31 + len + gap;
-                }
-                if settings::enabled(&self.data.settings, "dock", "openTaskManagerOnClick") {
-                    a.push((r(x, 0, PERF_WIDTH, h), Perf));
-                }
-                x += PERF_WIDTH;
-            }
+            a.push((r(center_x, 0, x - center_x, h), Go(Center)));
             c.glyph(
                 r(x, 0, TRAY_WIDTH, h),
                 if self.page == Tray {

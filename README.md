@@ -1,8 +1,8 @@
 ![Nofish，给打工人和开发者的简洁桌面。顶部是灵动岛，底部是 Console。](docs/screenshots/desktop.png)
 
 <p align="center">
-  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.3/Nofish.exe">下载 Nofish 0.2.3 · Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.3">发布说明与校验值</a>
+  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.4/Nofish.exe">下载 Nofish 0.2.4 · Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.4">发布说明与校验值</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">更新日志</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.txt">隐私说明</a>
   &nbsp; · &nbsp; <a href="LICENSE">使用许可</a>
@@ -14,11 +14,17 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。你可以在底部 **C
 
 **第一次使用**　将 `Nofish.exe` 放进一个可写的独立文件夹，双击运行。右键点击 Console 空白处即可打开设置。默认保留 Windows 任务栏和 Win 键的原有功能。个人非商业使用免费。
 
-**从旧版升级**　使用 0.2.2 或更早的单文件版，请先退出 Nofish，再[下载 0.2.3](https://github.com/gzi667733/Nofish/releases/download/v0.2.3/Nofish.exe) 替换原文件。保留原数据目录即可沿用分类和排序。自行编译的版本请先看[程序与数据](#程序与数据)。
+**从旧版升级**　0.2.3 单文件版可在 **设置 → 关于 → 检查更新** 中选择「立即更新并重启」。0.2.2 及更早的单文件版请先退出 Nofish，再[下载 0.2.4](https://github.com/gzi667733/Nofish/releases/download/v0.2.4/Nofish.exe) 替换原文件。请保留原数据目录和程序旁的 `Shortcuts` 文件夹。自行编译的版本请先看[程序与数据](#程序与数据)。
 
 [快速添加](#快速添加) · [软件更新](#软件更新) · [左侧窗口卡片](#左侧窗口卡片) · [全屏切换](#console-在桌面最大化与全屏时的切换) · [窗口动画](#窗口动画) · [快速上手](#快速上手)
 
-## 0.2.3 新功能
+## 0.2.4 更新
+
+- **窗口还原**　修复隐藏启动后，首次从 Console 或左侧卡片还原应用时窗口可能消失的问题。保留原有切换动画。
+- **Wi-Fi 列表**　先显示 Windows 已有的网络，后台扫描结束后自动刷新。刷新时可以选择网络，也能继续输入密码。
+- **Console 排布**　将 Wi-Fi、音量和电量移到 CPU、内存右侧。后台应用箭头和日期时间仍在最右侧。
+
+## 功能指南
 
 ### 快速添加
 
@@ -42,13 +48,13 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。你可以在底部 **C
 
 ![关于页面展示检查更新、每天自动检查、立即更新并重启、稍后提醒和忽略此版本](docs/screenshots/updates.png)
 
-*图中 0.2.4 是用于演示提醒的示例版本。当前正式版为 0.2.3。*
+*图中为 0.2.3 检查到新版本时的界面示例。实际版本与下载大小以发布页为准。*
 
 - **立即更新并重启**　确认后才会下载。安装前核对文件大小和 SHA-256，保留上一版程序，并沿用当前数据目录。下载过程中可取消。
 - **稍后提醒**　启用自动检查时推迟一天，随时可以手动检查。
 - **忽略此版本**　跳过这一版的自动提醒。手动检查仍能找到它，下个正式版会正常提醒。
 
-[完整更新日志](CONTRIBUTING.md) · [0.2.3 发布说明与校验文件](https://github.com/gzi667733/Nofish/releases/tag/v0.2.3)
+[完整更新日志](CONTRIBUTING.md) · [0.2.4 发布说明与校验文件](https://github.com/gzi667733/Nofish/releases/tag/v0.2.4)
 
 ## 界面一览
 
@@ -165,7 +171,7 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。你可以在底部 **C
 
 [下载主分支源码](https://github.com/gzi667733/Nofish/archive/refs/heads/main.zip)。主分支已包含赞助页和作者的微信赞助码原图，编译时直接嵌入，无需另行下载图片或配置本机路径。离线构建整个项目还需提前安装工具链并缓存 Rust 依赖。
 
-[0.2.3 正式版源码 ZIP](https://github.com/gzi667733/Nofish/archive/refs/tags/v0.2.3.zip) 也包含完整赞助页。v0.2.2 及更早标签的源码快照不含该页面。
+[0.2.4 正式版源码 ZIP](https://github.com/gzi667733/Nofish/archive/refs/tags/v0.2.4.zip) 也包含完整赞助页。v0.2.2 及更早标签的源码快照不含该页面。
 
 自行构建时，可用 `NOFISH_WEATHER_CONTACT` 提供公开的项目联系网址或邮箱，详见[天气服务说明](docs/LICENSING.md)。
 

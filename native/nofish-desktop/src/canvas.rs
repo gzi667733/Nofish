@@ -77,6 +77,7 @@ pub struct Canvas {
     pub h: i32,
     pub width: i32,
     pub height: i32,
+    pub(super) status_width: i32,
     pixels: Vec<u8>,
     surface: Option<Surface>,
     bmp: *mut GpBitmap,
@@ -164,6 +165,7 @@ impl Canvas {
                 h,
                 width: (w as f64 / scale).round() as i32,
                 height: (h as f64 / scale).round() as i32,
+                status_width: 10,
                 pixels,
                 surface,
                 bmp,
@@ -301,6 +303,8 @@ impl Canvas {
                 h: self.h,
                 scale: self.scale,
                 bar,
+                status_width: ((self.status_width as f32 * self.scale).round() as i32)
+                    .clamp(1, self.w),
                 cells,
             };
             frame.caret(true);
@@ -365,5 +369,6 @@ pub struct Frame {
     h: i32,
     scale: f32,
     bar: bool,
+    status_width: i32,
     cells: Vec<Cell>,
 }

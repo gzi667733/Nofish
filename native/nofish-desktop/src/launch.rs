@@ -107,7 +107,9 @@ fn hidden_ide_frame(path: &Path) -> Option<HWND> {
     }
 }
 
-fn pycharm_exe(path: &Path) -> bool {
+// 本机诊断版临时停用启动拦截和专用还原，不删除原修复。
+pub(crate) const PYCHARM_FIX: bool = !cfg!(feature = "window-probe");
+pub(crate) fn pycharm_exe(path: &Path) -> bool {
     path.file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("pycharm64.exe"))
 }
@@ -283,7 +285,15 @@ fn dispatch(verb: Verb, target: &str, args: &str, cwd: &str) -> Result<(), u32> 
     if matches!(verb, Verb::Open)
         && let Some(path) = plain_target(target, args)
     {
-        if restore_pycharm(&path) {
+        #[cfg(feature = "window-probe")]
+        if diagnostics::probe::typora::matches(&path) {
+            diagnostics::probe::note(null_mut(), 0, "typora-launch-request", format_args!(""));
+        }
+        if !PYCHARM_FIX && pycharm_exe(&path) {
+            // 诊断版仍经正常的资源管理器启动入口，不主动找回隐藏窗口。
+            diagnostics::event("pycharm-launch-request", 1);
+        }
+        if PYCHARM_FIX && restore_pycharm(&path) {
             return Ok(());
         }
         if path.is_dir() {

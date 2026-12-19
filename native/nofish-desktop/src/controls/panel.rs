@@ -63,7 +63,7 @@ impl Desk {
         button(c, h, r(w - 53, 12, 36, 36), '\u{e711}', Go(Closed), WHITE);
         let notice = if s.changing && s.tab != Home {
             "正在处理…"
-        } else if s.tab == Wifi && s.busy && s.len() != 0 {
+        } else if s.tab == Wifi && s.busy && s.edit.is_none() && s.len() != 0 {
             "正在刷新网络列表…"
         } else {
             s.notice

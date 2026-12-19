@@ -9,6 +9,8 @@ use std::{
 };
 use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
 
+#[cfg(feature = "window-probe")]
+pub(crate) mod probe;
 pub(crate) mod switches;
 
 const LIMIT: u64 = 256 * 1024;
@@ -46,10 +48,19 @@ fn append(dir: &Path, tag: &str, value: impl std::fmt::Display) -> io::Result<()
         tag,
         value
     );
+    append_bounded(dir, "events.log", "events.previous.log", LIMIT, &line)
+}
+fn append_bounded(
+    dir: &Path,
+    current: &str,
+    previous: &str,
+    limit: u64,
+    line: &str,
+) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let path = dir.join("events.log");
-    if fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > LIMIT) {
-        let old = dir.join("events.previous.log");
+    let path = dir.join(current);
+    if fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > limit) {
+        let old = dir.join(previous);
         if old.try_exists()? {
             fs::remove_file(&old)?;
         }
@@ -141,6 +152,8 @@ impl Watch {
                     Err(mpsc::RecvTimeoutError::Timeout)
                 ) {
                     switches::flush(false);
+                    #[cfg(feature = "window-probe")]
+                    probe::flush();
                     let begin = Instant::now();
                     let ok = responsive(window, 5000);
                     if unsafe { IsWindow(window as HWND) } == 0 {
@@ -184,6 +197,11 @@ impl Drop for Watch {
         // Do not join a worker that may be waiting for this window to respond.
         let _ = self.0.send(());
         switches::flush(true);
+        #[cfg(feature = "window-probe")]
+        {
+            probe::typora::poll();
+            probe::flush();
+        }
     }
 }
 #[cfg(test)]

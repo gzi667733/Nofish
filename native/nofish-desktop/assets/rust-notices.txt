@@ -1,4 +1,4 @@
-Nofish | Rust dependencies | Cargo.lock SHA256 9716959dcb3368db513035da39e82361dbdf62d810c6725ac1f8794dc2055976
+Nofish | Rust dependencies | Cargo.lock SHA256 6fd616840a65009f267de0d1b493d9160e45fb26ee816b5873ca8605cac552ce
 
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
 

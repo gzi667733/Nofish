@@ -216,6 +216,8 @@ fn desktop_messages_are_distinct() {
         SHELL_RESTART,
         CAPTURE_LOST,
         MENU_CLOSED,
+        QUICK_DONE,
+        TRAY_CHECKED,
     ];
     ids.sort_unstable();
     assert!(ids.windows(2).all(|pair| pair[0] != pair[1]));
@@ -315,6 +317,60 @@ fn new_window_limits_follow_both_surfaces_and_dpi() {
     }
     d.data.settings["island"]["enabled"] = false.into();
     assert_eq!(d.opening_space(work).unwrap().y, 0);
+}
+
+#[test]
+fn console_performance_precedes_controls_in_both_layouts() {
+    let f = Fixture::new("console-status-order");
+    let _graphics = UiRuntime::start().unwrap();
+    for taskbar in [false, true] {
+        let mut d = Desk::new(f.load(), true);
+        d.work = r(0, 0, 2560, 1600);
+        d.scale = 1.5;
+        d.net = 2;
+        d.perf = (100, 100);
+        d.volume = 100;
+        d.data.settings["dock"]["showStatusBar"] = true.into();
+        running::demo(&mut d);
+        if !taskbar {
+            d.console.taskbar = false;
+            d.console.strip = None;
+        }
+        for battery in [(-1, false), (76, true)] {
+            d.battery = battery;
+            for perf in [false, true] {
+                d.data.settings["dock"]["statusBarSecondaryItems"] = if perf {
+                    json!(["performance"])
+                } else {
+                    json!([])
+                };
+                let mut layout = None;
+                for clickable in [true, false] {
+                    d.data.settings["dock"]["openTaskManagerOnClick"] = clickable.into();
+                    let c = d.render_bar();
+                    let hit = |action| {
+                        d.bar_hits
+                            .iter()
+                            .find(|(_, a)| *a == action)
+                            .map(|(b, _)| *b)
+                    };
+                    let center = hit(Go(Center)).unwrap();
+                    let tray = hit(Go(Tray)).unwrap();
+                    let clock = hit(Go(Calendar)).unwrap();
+                    assert_eq!(hit(Perf).is_some(), perf && clickable);
+                    if let Some(b) = hit(Perf) {
+                        assert_eq!(b.x + b.w, center.x);
+                        assert!(b.x >= c.width - c.status_width);
+                    }
+                    assert_eq!(center.x + center.w, tray.x);
+                    assert_eq!(tray.x + tray.w, clock.x);
+                    assert_eq!(clock.x + clock.w, c.width - 12);
+                    let current = (center, tray, clock, c.status_width);
+                    assert_eq!(*layout.get_or_insert(current), current);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -907,7 +963,7 @@ fn native_drop_hits_and_clear() {
                 assert!(
                     d.bar_hits
                         .iter()
-                        .any(|(b, a)| *a == Go(Tray) && b.x == area.x + area.w)
+                        .any(|(b, a)| *a == Go(Center) && b.x == area.x + area.w)
                 );
             }
             click(&mut d, Pref(Gradient(1)));
