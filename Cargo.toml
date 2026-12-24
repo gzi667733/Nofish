@@ -1,0 +1,12 @@
+[package]
+name = "nofish-visuals"
+version = "0.2.8"
+edition = "2024"
+rust-version = "1.88"
+authors = ["不吃鱼pro"]
+license = "AGPL-3.0-only"
+description = "Nofish 的 Console 材质与灵动岛静态草图"
+publish = false
+include = ["Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "NOTICE.md", "src/**", "docs/COMPONENTS.md", "docs/DESKTOP-LICENSE*.txt", "docs/LICENSING.md", "tests/**", "docs/third-party/android-liquid-glass/**"]
+
+[dependencies]
