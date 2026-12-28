@@ -2,10 +2,10 @@
 
 <p align="center">
   <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.8/Nofish.exe">下载 Nofish 0.2.8 正式版 · Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.8">0.2.8 发布说明</a>
+  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.9-preview.1">试用 0.2.9 先行版 1</a>
   &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/latest">最新正式版与校验值</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">更新日志</a>
-  &nbsp; · &nbsp; <a href="docs/PRIVACY.txt">隐私说明</a>
+  &nbsp; · &nbsp; <a href="docs/PRIVACY.txt">正式版隐私说明</a>
   &nbsp; · &nbsp; <a href="docs/DESKTOP-LICENSE.txt">桌面版许可</a>
 </p>
 
@@ -17,13 +17,34 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 **公开代码范围**　仅[Console 材质](src/glass.rs)和[灵动岛静态草图](src/island.rs)按 [AGPL-3.0-only](LICENSE) 公开。灵动岛示例只画胶囊和双眼。页面切换、展开动画、消息与天气面板、左侧卡片等其余实现均不在公开库内。[组件示例](docs/COMPONENTS.md) · [版本记录](CONTRIBUTING.md)
 
-**完整桌面版**　桌面版功能照常提供。GitHub 的 Source code 压缩包无法构建完整 EXE。下一版桌面程序将采用[个人非商业使用许可 1.3](docs/DESKTOP-LICENSE.txt)，不开放其余自有实现的修改、二次开发及再分发。已取得的版本按原许可使用。
+**完整桌面版**　桌面版功能照常提供。GitHub 的 Source code 压缩包无法构建完整 EXE。0.2.9 先行版采用[个人非商业使用许可 1.3](docs/DESKTOP-LICENSE.txt)，不开放其余自有实现的修改、二次开发及再分发。已取得的版本按原许可使用。
 
 **首次使用**　将 `Nofish.exe` 放进独立可写的文件夹，在资源管理器中双击运行。右键点击 Console 空白处打开设置。默认保留 Windows 任务栏和 Win 键的原有功能。
 
 **从旧版升级**　使用 0.2.3 至 0.2.7 单文件版或 0.2.8 先行版 1、2 时，打开 **设置 → 关于 → 检查更新**，选择「立即更新并重启」。若无法在线更新，先退出并备份原程序和[数据目录](#程序与数据)，再用[正式版 EXE](https://github.com/gzi667733/Nofish/releases/download/v0.2.8/Nofish.exe) 替换原位置的同名文件。保留程序旁的 `Shortcuts` 文件夹，避免已有快捷方式失效。
 
 [快速上手](#快速上手) · [动态指针与拖尾](#动态指针与鼠标拖尾) · [快速添加](#快速添加) · [桌面一键干净](#桌面一键干净) · [软件更新](#软件更新) · [左侧窗口卡片](#左侧窗口卡片) · [全屏切换](#console-在桌面最大化与全屏时的切换) · [窗口动画](#窗口动画)
+
+## 0.2.9 先行版 1
+
+[下载先行版 EXE](https://github.com/gzi667733/Nofish/releases/download/v0.2.9-preview.1/Nofish.exe) · [校验文件](https://github.com/gzi667733/Nofish/releases/download/v0.2.9-preview.1/Nofish.exe.sha256) · [完整发布说明](https://github.com/gzi667733/Nofish/releases/tag/v0.2.9-preview.1) · [先行版隐私说明](docs/PRIVACY-0.2.9-preview.1.txt)
+
+想试用新功能，请手动下载先行版。应用内检查更新和 [最新正式版](https://github.com/gzi667733/Nofish/releases/latest) 仍指向正式通道。升级前请退出 Nofish，备份旧程序和 [数据目录](#程序与数据)，只替换原位置的 `Nofish.exe`，保留 `Shortcuts` 文件夹。
+
+| 想体验的功能 | 从哪里打开 | 怎么用 |
+| --- | --- | --- |
+| 桌宠 | 设置 → 外观 → 桌宠 | 小修女沿 Console 走动。右键选择举信、办公、吃点心、睡觉或自动轮播。拖动换位置，滚轮调大小，中键恢复跟随。 |
+| 桌面律动 | 设置 → Console → Console 律动 | 拨弦、间奏 · 心电图、频谱三选一。使用内置频带数据，不采集声音。 |
+| 收起系统信息 | 点击应用图标末尾的小猫 | 再点一次展开。悬浮底板自动伸缩，贴底任务栏保持全宽。可在「文件夹与信息栏」改用风铃、帆船或船锚。 |
+
+<details>
+<summary>查看「文件夹与信息栏」设置</summary>
+
+![在同一页管理文件夹、选择信息栏按钮和控制中心渐变](docs/screenshots/status-029.png)
+
+</details>
+
+先行版还改进了窗口从托盘恢复、Wi-Fi 重连、指针恢复和连续点击响应。材质与透明度改为同行，启动台图标、悬浮图标倒影和任务栏形态自动切换固定开启。快速添加已移除「桌面一键干净」，可用 `Ctrl + Alt + D` 隐藏桌面图标，文件留在原处。[查看全部变化](CONTRIBUTING.md)
 
 ## 0.2.8 正式版
 
@@ -50,6 +71,8 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 - **全屏与托盘**　全屏和无边框全屏应用可以盖住左侧卡片，普通最大化保持原有行为。改进千牛工作台登录后在「后台应用」中的图标识别。
 
 ## 功能指南
+
+以下截图与操作以 0.2.8 正式版为准。先行版的入口和功能调整见上方试用说明。
 
 ### 桌面图标、分屏和多屏亮度
 
@@ -93,6 +116,8 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 「电脑」默认提供**此电脑、回收站、控制面板**。升级时只补缺少的入口，保留原来的排序。「文件」分类映射真实目录，沿用原来的文件操作方式。
 
 ### 桌面一键干净
+
+此功能适用于 0.2.8 正式版，0.2.9 先行版已移除。
 
 > [!IMPORTANT]
 > **点击后立即移动快捷方式。** 只处理当前用户桌面顶层指向 EXE 的 `.lnk` 文件。公共桌面、子文件夹、程序本体、文档及网页快捷方式保持原样。
@@ -221,7 +246,7 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 ## 常用设置
 
-- **系统状态**　在「设置 → 信息栏」里打开「显示 CPU 和内存」。如果只想看占用，可关掉「点击 CPU 和内存打开任务管理器」。
+- **系统状态**　在「设置 → 信息栏」（0.2.9 先行版为「文件夹与信息栏」）里打开「显示 CPU 和内存」。如果只想看占用，可关掉「点击 CPU 和内存打开任务管理器」。
 - **天气**　在「设置 → 灵动岛 → 天气城市」输入城市名或拼音，保存后点击灵动岛的天气图标。点击「清除」可停止后续查询。天气使用 [MET Norway 预报和 GeoNames 离线城市表](docs/third-party/weather.txt)，无需密钥，通常可查看约 9 天预报。
 - **预报刷新**　同一地点的联网查询至少间隔 3 小时。服务方指定的有效期更长时，以较晚时间为准。期间点击「刷新」会从本地预报读取当前时段，面板底部的联网时间可能不变。断网时若仍有可用预报，面板会标记「离线缓存」。
 

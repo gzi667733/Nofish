@@ -15,4 +15,4 @@ Copyright © 2026 不吃鱼pro
 
 ## Windows 桌面产品
 
-Releases 中的 Nofish.exe 是独立的完整桌面应用。[0.2.8 附带许可 1.2](docs/DESKTOP-LICENSE-1.2.txt)与[下一版许可 1.3](docs/DESKTOP-LICENSE.txt)分别适用于相应版本。页面切换、左侧卡片、灵动岛动画与业务面板等桌面端实现、产品标识、软件截图、动图及指针美术资源不属于公开组件授权范围。详见[许可与第三方声明](docs/LICENSING.md)。既有版本的许可不受影响，桌面版条款不缩减 AGPLv3 授予的权利。
+Releases 中的 Nofish.exe 是独立的完整桌面应用。[0.2.8 附带许可 1.2](docs/DESKTOP-LICENSE-1.2.txt)与[0.2.9 先行版许可 1.3](docs/DESKTOP-LICENSE.txt)分别适用于相应版本。页面切换、左侧卡片、灵动岛动画与业务面板等桌面端实现、产品标识、软件截图、动图及指针美术资源不属于公开组件授权范围。详见[许可与第三方声明](docs/LICENSING.md)。既有版本的许可不受影响，桌面版条款不缩减 AGPLv3 授予的权利。
