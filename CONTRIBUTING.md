@@ -1,5 +1,24 @@
 # Nofish 功能与优化记录
 
+## 0.2.10 正式版 · 2026-12-28
+
+[下载 Windows x64 单文件版](https://github.com/gzi667733/Nofish/releases/download/v0.2.10/Nofish.exe) · [SHA-256 校验文件](https://github.com/gzi667733/Nofish/releases/download/v0.2.10/Nofish.exe.sha256) · [发布说明](https://github.com/gzi667733/Nofish/releases/tag/v0.2.10)
+
+### 修复与兼容性
+
+- **微信 4.x 通知唤醒**　同一进程同时存在主窗口和名为 Weixin 的辅助窗口时，优先识别主窗口。原窗口重建后会重新核对来源。双开时如果无法确认账号，保留通知，避免误开另一个微信。
+- **Windows 10 后台应用**　补充经典托盘的读取和按钮定位。缺少新版托盘注册表项时，改用资源管理器的实时通知图标或工具栏按钮。无法获取图标时显示应用名称。
+- **符号和图标显示**　保留 OPPO Sans 4.0，缺失的符号和表情由系统字体补充。没有 Segoe Fluent Icons 时改用 Segoe MDL2 Assets，改善部分按钮显示方框的问题。
+
+### 托盘入口与更新
+
+- 「后台应用」每页第一格固定显示 Nofish。即使系统托盘读取失败，也能左键打开设置，或右键选择「检查更新」。检查不会自动下载或重启。
+- 从 0.2.10 起可识别同版本补丁。忽略一个补丁不会屏蔽后续补丁。安装前仍会校验官方地址、文件大小和 SHA-256。
+
+Windows 10 的经典托盘兼容目前已在 Windows 11 的隔离工具栏上验证，仍需 Windows 10 真机反馈。微信多窗口匹配已通过模拟测试，欢迎反馈实际使用情况。
+
+**升级方式**　已安装 0.2.9 的用户可以在「设置 → 关于 → 检查更新」中选择「立即更新并重启」。如需手动升级，请先退出 Nofish，备份原 EXE 和数据目录 `%LOCALAPPDATA%\Nofish\Data`，替换原位置的 `Nofish.exe`，保留旁边的 `Shortcuts` 文件夹。
+
 ## 0.2.9 正式版 · 2026-12-28
 
 [下载 Windows x64 单文件版](https://github.com/gzi667733/Nofish/releases/download/v0.2.9/Nofish.exe) · [SHA-256 校验文件](https://github.com/gzi667733/Nofish/releases/download/v0.2.9/Nofish.exe.sha256) · [发布说明](https://github.com/gzi667733/Nofish/releases/tag/v0.2.9)

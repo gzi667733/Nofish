@@ -1,8 +1,8 @@
 ![Nofish，给打工人和开发者的简洁桌面。顶部是灵动岛，底部是 Console。](docs/screenshots/desktop.png)
 
 <p align="center">
-  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.9/Nofish.exe">下载 Nofish 0.2.9 正式版 · Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.9">0.2.9 发布说明</a>
+  <strong><a href="https://github.com/gzi667733/Nofish/releases/download/v0.2.10/Nofish.exe">下载 Nofish 0.2.10 正式版 · Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/tag/v0.2.10">0.2.10 发布说明</a>
   &nbsp; · &nbsp; <a href="https://github.com/gzi667733/Nofish/releases/latest">最新正式版与校验值</a>
   &nbsp; · &nbsp; <a href="CONTRIBUTING.md">更新日志</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.txt">正式版隐私说明</a>
@@ -17,23 +17,28 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 **公开代码范围**　仅[Console 材质](src/glass.rs)和[灵动岛静态草图](src/island.rs)按 [AGPL-3.0-only](LICENSE) 公开。灵动岛示例只画胶囊和双眼。页面切换、展开动画、消息与天气面板、左侧卡片等其余实现均不在公开库内。[组件示例](docs/COMPONENTS.md) · [版本记录](CONTRIBUTING.md)
 
-**完整桌面版**　桌面版功能照常提供。GitHub 的 Source code 压缩包无法构建完整 EXE。0.2.9 正式版采用[个人非商业使用许可 1.3](docs/DESKTOP-LICENSE.txt)，不开放其余自有实现的修改、二次开发及再分发。已取得的版本按原许可使用。
+**完整桌面版**　桌面版功能照常提供。GitHub 的 Source code 压缩包无法构建完整 EXE。0.2.10 正式版采用[个人非商业使用许可 1.3](docs/DESKTOP-LICENSE.txt)，不开放其余自有实现的修改、二次开发及再分发。已取得的版本按原许可使用。
 
 **首次使用**　将 `Nofish.exe` 放进独立可写的文件夹，在资源管理器中双击运行。右键点击 Console 空白处打开设置。默认保留 Windows 任务栏和 Win 键的原有功能。
 
-**从旧版升级**　0.2.8 正式版和 0.2.9 先行版 1 均可在 **设置 → 关于 → 检查更新** 中选择「立即更新并重启」。如需手动更新，请先退出 Nofish，备份旧 EXE 和数据目录，再替换原位置的 `Nofish.exe`，保留旁边的 `Shortcuts` 文件夹。[查看数据目录](#程序与数据)
+**从旧版升级**　0.2.8、0.2.9 正式版和 0.2.9 先行版 1 均可在 **设置 → 关于 → 检查更新** 中选择「立即更新并重启」。如需手动更新，请先退出 Nofish，备份旧 EXE 和数据目录，再替换原位置的 `Nofish.exe`，保留旁边的 `Shortcuts` 文件夹。[查看数据目录](#程序与数据)
 
 [快速上手](#快速上手) · [动态指针与拖尾](#动态指针与鼠标拖尾) · [快速添加](#快速添加) · [软件更新](#软件更新) · [左侧窗口卡片](#左侧窗口卡片) · [全屏切换](#console-在桌面最大化与全屏时的切换) · [窗口动画](#窗口动画)
 
-## 0.2.9 正式版
+## 0.2.10 正式版
 
-[下载 Windows x64 单文件版](https://github.com/gzi667733/Nofish/releases/download/v0.2.9/Nofish.exe) · [SHA-256 校验文件](https://github.com/gzi667733/Nofish/releases/download/v0.2.9/Nofish.exe.sha256) · [发布说明](https://github.com/gzi667733/Nofish/releases/tag/v0.2.9)
+[下载 Windows x64 单文件版](https://github.com/gzi667733/Nofish/releases/download/v0.2.10/Nofish.exe) · [SHA-256 校验文件](https://github.com/gzi667733/Nofish/releases/download/v0.2.10/Nofish.exe.sha256) · [发布说明](https://github.com/gzi667733/Nofish/releases/tag/v0.2.10)
 
-**本次新增**　打开「设置 → Console → 最短长度（屏宽）」即可调节三种律动的最短长度。设为 60% 后，即使收起信息栏，律动也至少占屏宽的 60%。滑块拉到最左端可恢复「跟随」。
+**本版主要修复三个问题**　微信 4.x 收到灵动岛通知后可能无法唤醒，Windows 10 的后台应用面板可能为空，部分符号和系统图标可能显示成方框。[查看修复详情与验证范围](CONTRIBUTING.md)
+
+**快速检查更新**　点击 Console 右侧的向上箭头，右键第一格的 Nofish，选择「检查更新」。左键可直接打开设置。系统托盘暂时读不到其他图标时，Nofish 入口仍可用。
+
+### 常用功能
 
 | 想体验的功能 | 从哪里打开 | 怎么用 |
 | --- | --- | --- |
 | 桌宠 | 设置 → 外观 → 桌宠 | 小修女沿 Console 走动。右键选择举信、办公、吃点心、睡觉或自动轮播。拖动换位置，滚轮调大小，中键恢复跟随。 |
+| 后台应用 | Console 右侧向上箭头 | 第一格是 Nofish。左键打开设置，右键可检查更新或退出。 |
 | 桌面律动 | 设置 → Console → Console 律动 | 拨弦、间奏 · 心电图、频谱三选一。使用内置频带数据，不采集声音。 |
 | 收起系统信息 | 点击应用图标末尾的小猫 | 再点一次展开。悬浮底板自动伸缩，贴底任务栏保持全宽。可在「文件夹与信息栏」改用风铃、帆船或船锚。 |
 
@@ -51,7 +56,7 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 </details>
 
-本版还改进了窗口从托盘恢复、Wi-Fi 重连、指针恢复和连续点击响应。材质与透明度改为同行，启动台图标、悬浮图标倒影和任务栏形态自动切换固定开启。快速添加已移除「桌面一键干净」，可用 `Ctrl + Alt + D` 隐藏桌面图标，文件留在原处。[查看全部变化](CONTRIBUTING.md)
+在「设置 → Console → 最短长度（屏宽）」可以为三款律动设置下限。设为 60% 后，即使收起信息栏，律动也至少占屏宽的 60%。滑块拖到最左端可恢复「跟随」。材质与透明度改为同行，启动台图标、悬浮图标倒影和任务栏形态自动切换固定开启。快速添加已移除「桌面一键干净」，可用 `Ctrl + Alt + D` 隐藏桌面图标，文件留在原处。[查看全部变化](CONTRIBUTING.md)
 
 ## 功能指南
 
@@ -125,7 +130,7 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 ### 软件更新
 
-在 **设置 → 关于** 点击「检查更新」。单文件版默认每天检查一次 GitHub 正式版，可关闭自动检查。发现新版后，除了系统通知，还可以从 Console 带蓝点的箭头进入「后台应用 → 发现新版」。
+在 **设置 → 关于** 点击「检查更新」，或在「后台应用」里右键 Nofish，选择「检查更新」。单文件版默认每天检查一次 GitHub 正式版，可关闭自动检查。发现新版后，除了系统通知，还可以从 Console 带蓝点的箭头进入「后台应用 → 发现新版」。
 
 ![关于页面展示检查更新、每天自动检查、立即更新并重启、稍后提醒和忽略此版本](docs/screenshots/updates.png)
 
@@ -133,9 +138,9 @@ Nofish 是一款用 Rust 编写的 Windows 桌面工具。在底部 **Console** 
 
 - **立即更新并重启**　确认后才会下载。安装前核对文件大小和 SHA-256，保留上一版程序，并沿用当前数据目录。下载过程中可取消。
 - **稍后提醒**　启用自动检查时推迟一天，随时可以手动检查。
-- **忽略此版本**　跳过这一版的自动提醒。手动检查仍能找到它，下个正式版会正常提醒。
+- **忽略此版本**　跳过当前版本或补丁的自动提醒。手动检查仍能找到它，下个补丁或正式版会正常提醒。
 
-[完整更新日志](CONTRIBUTING.md) · [0.2.9 发布说明与校验文件](https://github.com/gzi667733/Nofish/releases/tag/v0.2.9)
+[完整更新日志](CONTRIBUTING.md) · [0.2.10 发布说明与校验文件](https://github.com/gzi667733/Nofish/releases/tag/v0.2.10)
 
 ## 界面一览
 
